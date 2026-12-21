@@ -35285,7 +35285,7 @@ var uiRoutes = new Elysia({ aot: false }).use(html()).get("/", async ({ headers,
 });
 
 // src/app.ts
-var createApp = /* @__PURE__ */ __name((env4) => new Elysia({ aot: false, name: "monitorflare" }).state("DB", env4.DB).state("ADMIN_PASSWORD", env4.ADMIN_PASSWORD || "").state("ADMIN_PASSWORD_HASH", env4.ADMIN_PASSWORD_HASH || "").state("SESSION_SECRET", env4.SESSION_SECRET || "").state("TELEGRAM_BOT_TOKEN", env4.TELEGRAM_BOT_TOKEN || "").state("TELEGRAM_CHAT_ID", env4.TELEGRAM_CHAT_ID || "").state("TELEGRAM_BACKUP_CHAT_ID", env4.TELEGRAM_BACKUP_CHAT_ID || "").use(cors({ credentials: true, origin: true })).use(authRoutes).use(monitoringRoutes).use(notificationRoutes).use(settingsRoutes).use(incidentRoutes).use(uiRoutes), "createApp");
+var createApp = /* @__PURE__ */ __name((env4) => new Elysia({ aot: false, name: "monitorflare" }).state({ DB: env4.DB }).state("ADMIN_PASSWORD", env4.ADMIN_PASSWORD || "").state("ADMIN_PASSWORD_HASH", env4.ADMIN_PASSWORD_HASH || "").state("SESSION_SECRET", env4.SESSION_SECRET || "").state("TELEGRAM_BOT_TOKEN", env4.TELEGRAM_BOT_TOKEN || "").state("TELEGRAM_CHAT_ID", env4.TELEGRAM_CHAT_ID || "").state("TELEGRAM_BACKUP_CHAT_ID", env4.TELEGRAM_BACKUP_CHAT_ID || "").use(cors({ credentials: true, origin: true })).use(authRoutes).use(monitoringRoutes).use(notificationRoutes).use(settingsRoutes).use(incidentRoutes).use(uiRoutes), "createApp");
 
 // src/modules/health/index.ts
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
