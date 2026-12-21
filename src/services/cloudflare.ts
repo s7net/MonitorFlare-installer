@@ -17,7 +17,9 @@ const PROXY_BASE = `${import.meta.env.VITE_CORS_PROXY_URL}/proxy`;
  * e.g. cfUrl('/client/v4/accounts') → https://proxy.../proxy/client/v4/accounts
  */
 function cfUrl(path: string): string {
-  // path should start with /client/v4/...
+  if (!import.meta.env.VITE_CORS_PROXY_URL) {
+    throw new Error('VITE_CORS_PROXY_URL is not set. Add it to .env and rebuild the installer.');
+  }
   return `${PROXY_BASE}${path}`;
 }
 
@@ -41,6 +43,15 @@ async function cfFetch(
     headers,
   });
 }
+
+// Must match the file names in MonitorFlare/migrations.
+const MIGRATION_FILES = [
+  '0000_dashing_slapstick.sql',
+  '0001_v2_update.sql',
+  '0002_globalping_type.sql',
+  '0003_v3_features.sql',
+  '0004_retries_and_backup_bot.sql',
+];
 
 export class CloudflareService {
   /**
@@ -127,7 +138,7 @@ export class CloudflareService {
       }
     } catch {}
 
-    return autoSubdomain;
+    throw new Error('Could not read or create a workers.dev subdomain. Ensure the API token has Workers Scripts Edit permission.');
   }
 
   /**
@@ -322,6 +333,18 @@ export class CloudflareService {
     for (const sql of migrations) {
       await this.executeD1Query(apiToken, accountId, databaseId, sql);
     }
+
+    // Mirror wrangler's d1_migrations table so `wrangler d1 migrations apply` won't re-run ALTERs.
+    await this.executeD1Query(apiToken, accountId, databaseId,
+      `CREATE TABLE IF NOT EXISTS d1_migrations (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        name TEXT UNIQUE,
+        applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL
+      );`);
+    for (const name of MIGRATION_FILES) {
+      await this.executeD1Query(apiToken, accountId, databaseId,
+        `INSERT OR IGNORE INTO d1_migrations (name) VALUES (?);`, [name]);
+    }
   }
 
   /**
@@ -441,8 +464,9 @@ export class CloudflareService {
       }
     );
 
-    const data = (await res.json()) as { success: boolean };
-    return res.ok && data.success;
+    const data = (await res.json()) as { success: boolean; errors?: Array<{ message: string }> };
+    if (res.ok && data.success) return true;
+    throw new Error(data.errors?.[0]?.message || 'Failed to enable workers.dev route');
   }
 
   /**
@@ -456,20 +480,17 @@ export class CloudflareService {
     const cleanToken = apiToken.trim();
     const cleanScriptName = scriptName.trim().toLowerCase();
 
-    try {
-      const res = await cfFetch(
-        cleanToken,
-        `/client/v4/accounts/${accountId}/workers/scripts/${cleanScriptName}/schedules`,
-        {
-          method: 'PUT',
-          body: JSON.stringify([{ cron: '* * * * *' }]),
-        }
-      );
-      const data = (await res.json()) as { success: boolean };
-      return res.ok && data.success;
-    } catch {
-      return false;
-    }
+    const res = await cfFetch(
+      cleanToken,
+      `/client/v4/accounts/${accountId}/workers/scripts/${cleanScriptName}/schedules`,
+      {
+        method: 'PUT',
+        body: JSON.stringify([{ cron: '* * * * *' }]),
+      }
+    );
+    const data = (await res.json()) as { success: boolean; errors?: Array<{ message: string }> };
+    if (res.ok && data.success) return true;
+    throw new Error(data.errors?.[0]?.message || 'Failed to set cron trigger');
   }
 
   /**
@@ -486,8 +507,9 @@ export class CloudflareService {
         onProgress(`Waiting for Cloudflare Edge network route propagation... (attempt ${i}/${maxAttempts})`);
       }
       try {
-        await fetch(url, { mode: 'no-cors' });
-        return true;
+        // The worker enables CORS, so status is readable; 5xx means deployed but broken.
+        const res = await fetch(url);
+        if (res.status < 500) return true;
       } catch {
         // Edge route not ready yet
       }

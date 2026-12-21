@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { CloudflareService, CloudflareAccount } from './services/cloudflare';
 import { generateRandomCredentials, generateWorkerName, hashPassword } from './utils/credentials';
 import { Shield, Cloud, Bot, Sparkles, CheckCircle2, AlertCircle, Copy, Check, ArrowRight, RefreshCw, ExternalLink, KeyRound, Database, FileCode } from 'lucide-react';
@@ -44,6 +44,8 @@ export default function App() {
     wranglerToml?: string;
   } | null>(null);
   const [errorMsg, setErrorMsg] = useState<string>('');
+  // D1 created by an earlier failed attempt in this session; reused on retry instead of making another one.
+  const createdDbRef = useRef<{ accountId: string; uuid: string; name: string } | null>(null);
 
   // Fetch Workers Subdomain from Cloudflare API when Account changes
   const fetchSubdomainForAccount = async (accId: string, token: string) => {
@@ -54,8 +56,9 @@ export default function App() {
       if (sub) {
         setWorkersSubdomain(sub);
       }
-    } catch {
-      // Keep existing subdomain or fallback
+    } catch (err: any) {
+      setWorkersSubdomain('');
+      setErrorMsg(err.message || 'Could not get workers.dev subdomain');
     } finally {
       setIsFetchingSubdomain(false);
     }
@@ -147,6 +150,10 @@ export default function App() {
       setErrorMsg('Cloudflare API Token and Account are required.');
       return;
     }
+    if (!workersSubdomain.trim()) {
+      setErrorMsg('workers.dev subdomain is unknown. Re-select the account or check token permissions.');
+      return;
+    }
     if (!adminPassword || adminPassword.length < 6) {
       setErrorMsg('Admin password must be at least 6 characters.');
       return;
@@ -164,7 +171,9 @@ export default function App() {
       // 1. Provision Cloudflare D1 Database
       const dbName = d1DatabaseName.trim() || 'monitorflare';
       addLog(`Provisioning Cloudflare D1 Database ("${dbName}")...`, 'pending');
-      const { uuid: dbUuid, name: createdDbName } = await CloudflareService.createD1Database(apiToken.trim(), selectedAccountId, dbName);
+      const prevDb = createdDbRef.current?.accountId === selectedAccountId ? createdDbRef.current : null;
+      const { uuid: dbUuid, name: createdDbName } = prevDb ?? await CloudflareService.createD1Database(apiToken.trim(), selectedAccountId, dbName);
+      createdDbRef.current = { accountId: selectedAccountId, uuid: dbUuid, name: createdDbName };
       addLog(`✓ Cloudflare D1 Database Provisioned ("${createdDbName}", ID: ${dbUuid.slice(0, 8)}...)`, 'success');
 
       // 2. Apply All D1 Migrations
