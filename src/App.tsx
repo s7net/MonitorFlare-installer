@@ -249,6 +249,9 @@ export default function App() {
         base_url: computedWorkerBaseUrl,
         brand_name: brandName,
         brand_logo_url: brandLogoUrl,
+        // Lets in-app updates find this Worker; the API token is not stored.
+        cf_account_id: selectedAccountId,
+        cf_worker_name: activeWorkerName,
       };
 
       if (botToken && chatId) {
