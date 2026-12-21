@@ -1,10 +1,5 @@
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@source "../node_modules/@cloudflare/kumo/dist/**/*.{js,jsx,ts,tsx}";
+@import "@cloudflare/kumo/styles/tailwind";
+@import "tailwindcss";
 
-@layer base {
-  body {
-    background-color: #121215;
-    color: #f4f4f5;
-  }
-}
+html, body, #root { min-height: 100%; }

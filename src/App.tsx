@@ -1,7 +1,71 @@
-import React, { useState, useEffect, useRef } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
+import { Badge, Banner, Button, ClipboardText, Input, LayerCard, Loader, SensitiveInput, Select, Table, Text } from '@cloudflare/kumo';
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  ArrowSquareOutIcon,
+  CheckCircleIcon,
+  CheckIcon,
+  CircleIcon,
+  CopyIcon,
+  PaperPlaneTiltIcon,
+  PulseIcon,
+  RocketLaunchIcon,
+  ShuffleIcon,
+  WarningCircleIcon,
+  XCircleIcon,
+} from '@phosphor-icons/react';
 import { CloudflareService, CloudflareAccount } from './services/cloudflare';
 import { generateRandomCredentials, generateWorkerName, hashPassword } from './utils/credentials';
-import { Shield, Cloud, Bot, Sparkles, CheckCircle2, AlertCircle, Copy, Check, ArrowRight, RefreshCw, ExternalLink, KeyRound, Database, FileCode } from 'lucide-react';
+
+const STEPS = ['Cloudflare', 'Configuration', 'Telegram', 'Deploy', 'Done'];
+
+const PERMISSIONS = [
+  ['Account', 'D1', 'Edit'],
+  ['Account', 'Workers Scripts', 'Edit'],
+  ['Account', 'Account Settings', 'Read'],
+];
+
+function Stepper({ step }: { step: number }) {
+  return (
+    <ol className="flex items-center gap-2 overflow-x-auto">
+      {STEPS.map((label, i) => {
+        const num = i + 1;
+        const state = num < step ? 'done' : num === step ? 'current' : 'todo';
+        return (
+          <li key={label} className="flex shrink-0 items-center gap-2">
+            {i > 0 && <span className="h-px w-6 bg-kumo-line" aria-hidden />}
+            <span
+              className={`flex h-6 w-6 items-center justify-center rounded-full text-xs font-medium ${
+                state === 'done' ? 'bg-kumo-success text-white' : state === 'current' ? 'bg-kumo-brand text-white' : 'bg-kumo-fill text-kumo-subtle'
+              }`}
+            >
+              {state === 'done' ? <CheckIcon size={12} weight="bold" /> : num}
+            </span>
+            <Text size="sm" variant={state === 'todo' ? 'secondary' : 'body'} bold={state === 'current'}>
+              {label}
+            </Text>
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function StepCard({ title, description, children, footer }: { title: string; description: ReactNode; children: ReactNode; footer: ReactNode }) {
+  return (
+    <section className="grid gap-3">
+      <div className="grid gap-1">
+        <Text variant="heading" size="lg" as="h2">{title}</Text>
+        <Text variant="secondary">{description}</Text>
+      </div>
+      <LayerCard>
+        <LayerCard.Primary className="grid gap-5 px-5 py-4">{children}</LayerCard.Primary>
+        <LayerCard.Secondary className="flex flex-wrap justify-between gap-2 px-5 py-3">{footer}</LayerCard.Secondary>
+      </LayerCard>
+    </section>
+  );
+}
 
 export default function App() {
   const [step, setStep] = useState<number>(1);
@@ -21,7 +85,6 @@ export default function App() {
   const [adminUsername, setAdminUsername] = useState<string>('admin');
   const [adminPassword, setAdminPassword] = useState<string>('');
   const [adminPath, setAdminPath] = useState<string>('/manage-x7k9');
-  const [copiedField, setCopiedField] = useState<string | null>(null);
 
   // Telegram Integration
   const [botToken, setBotToken] = useState<string>('');
@@ -132,13 +195,6 @@ export default function App() {
     } finally {
       setTestingTelegram(false);
     }
-  };
-
-  // Copy to Clipboard Helper
-  const copyToClipboard = (text: string, fieldName: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedField(fieldName);
-    setTimeout(() => setCopiedField(null), 2000);
   };
 
   // Direct Token URL
@@ -292,563 +348,326 @@ crons = ["* * * * *"]`;
     }
   };
 
+
+  const [copiedAll, setCopiedAll] = useState(false);
+  const logEnd = useRef<HTMLDivElement>(null);
+
+  const copyAll = async () => {
+    if (!deploymentResult) return;
+    await navigator.clipboard.writeText(
+      [
+        'MonitorFlare installation',
+        `Status Page: ${deploymentResult.workerBaseUrl}`,
+        `Admin Panel: ${deploymentResult.adminUrl}`,
+        `Admin Username: ${adminUsername}`,
+        `Admin Password: ${adminPassword}`,
+        `Worker Name: ${activeWorkerName}`,
+        `D1 Database ID: ${deploymentResult.databaseId}`,
+      ].join('\n'),
+    );
+    setCopiedAll(true);
+    setTimeout(() => setCopiedAll(false), 2000);
+  };
+
+  const back = (to: number) => (
+    <Button variant="ghost" icon={<ArrowLeftIcon />} onClick={() => setStep(to)} disabled={isDeploying}>
+      Back
+    </Button>
+  );
+
   return (
-    <div className="max-w-3xl mx-auto px-4 py-10">
-      
-      {/* Brand Header */}
-      <div className="text-center mb-8">
-        <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-brand/10 border border-brand/20 mb-3 shadow-lg shadow-brand/5">
-          <Cloud className="w-8 h-8 text-brand" />
-        </div>
-        <h1 className="text-3xl font-bold tracking-tight text-white">MonitorFlare 1-Click Client-Side Auto Deployer</h1>
-        <p className="text-xs text-zinc-400 mt-2 max-w-md mx-auto leading-relaxed">
-          Deploy your serverless health monitoring system directly from your browser with zero backend server dependencies.
-        </p>
-      </div>
-
-      {/* Stepper Dots */}
-      <div className="bg-[#1c1c20] border border-[#333339] rounded-xl p-4 mb-6 shadow-xl">
-        <div className="flex items-center justify-between px-4">
-          {[
-            { num: 1, label: 'Cloudflare' },
-            { num: 2, label: 'Configuration' },
-            { num: 3, label: 'Telegram' },
-            { num: 4, label: 'Provision' },
-            { num: 5, label: 'Complete' },
-          ].map(s => (
-            <div key={s.num} className="flex flex-col items-center gap-1.5 z-10">
-              <div
-                className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold transition-all ${
-                  step === s.num
-                    ? 'bg-brand text-white ring-4 ring-brand/20'
-                    : step > s.num
-                    ? 'bg-emerald-500 text-white'
-                    : 'bg-[#29292e] text-zinc-400 border border-[#333339]'
-                }`}
-              >
-                {step > s.num ? <Check className="w-4 h-4" /> : s.num}
-              </div>
-              <span className="text-[11px] font-medium text-zinc-400">{s.label}</span>
+    <div className="min-h-screen bg-kumo-canvas">
+      <header className="border-b border-kumo-line bg-kumo-base">
+        <div className="mx-auto flex max-w-3xl flex-wrap items-center justify-between gap-4 px-4 py-4">
+          <div className="flex items-center gap-2.5">
+            <PulseIcon size={22} className="text-kumo-brand" />
+            <div className="grid">
+              <Text variant="heading" as="h1">MonitorFlare installer</Text>
+              <Text variant="secondary" size="sm">Deploys to your Cloudflare account from this browser.</Text>
             </div>
-          ))}
-        </div>
-      </div>
-
-      {/* Main Container Card */}
-      <div className="bg-[#1c1c20] border border-[#333339] rounded-xl p-6 md:p-8 shadow-2xl">
-        
-        {/* Error Alert Box */}
-        {errorMsg && (
-          <div className="mb-6 p-4 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-400 flex items-start gap-2.5">
-            <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-            <div>{errorMsg}</div>
           </div>
-        )}
+          <Stepper step={step} />
+        </div>
+      </header>
 
-        {/* STEP 1: CLOUDFLARE API TOKEN WITH D1 PERMISSION GUIDE */}
+      <main className="mx-auto grid max-w-3xl gap-6 px-4 py-8">
+        {errorMsg && <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title="Something went wrong" description={errorMsg} />}
+
         {step === 1 && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Cloud className="w-5 h-5 text-brand" />
-                Step 1: Cloudflare Token Connection
-              </h2>
-              <p className="text-xs text-zinc-400 mt-1 leading-relaxed">
-                Create a Cloudflare API Token with Workers & D1 Database permissions.
-              </p>
-            </div>
-
-            {/* Token Creation & Visual Step-by-Step Guide Card */}
-            <div className="p-5 rounded-xl bg-gradient-to-r from-brand/20 to-orange-600/10 border border-brand/30 space-y-4">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-brand/20 pb-3">
-                <div className="space-y-1">
-                  <div className="text-sm font-bold text-white flex items-center gap-2">
-                    <KeyRound className="w-4 h-4 text-brand" />
-                    Step 1.1: Open Cloudflare API Tokens Page
-                  </div>
-                  <p className="text-xs text-zinc-300">
-                    Click the button to open Cloudflare token creation page in a new tab.
-                  </p>
-                </div>
-
-                <a
-                  href={cloudflareTokenUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="px-5 py-2.5 bg-brand hover:bg-brand-hover text-white rounded-lg text-xs font-bold inline-flex items-center gap-2 flex-shrink-0 no-underline shadow-lg shadow-brand/25 transition-all transform hover:-translate-y-0.5"
-                >
-                  <span>🚀 Open Cloudflare Token Page</span>
-                  <ExternalLink className="w-4 h-4" />
-                </a>
-              </div>
-
-              {/* Visual Cloudflare UI Permissions Guide */}
-              <div className="p-4 rounded-lg bg-[#121215]/95 border border-brand/40 text-xs space-y-4">
-                <div className="font-bold text-white flex items-center justify-between border-b border-[#2a2a30] pb-2">
-                  <div className="flex items-center gap-1.5">
-                    <Database className="w-4 h-4 text-amber-400" />
-                    <span>Exact Cloudflare Step-by-Step UI Guide</span>
-                  </div>
-                  <span className="text-[10px] bg-brand/20 text-brand px-2 py-0.5 rounded font-mono">Cloudflare Dashboard</span>
-                </div>
-
-                {/* Step 1 Mock: Blue + Create Token Button */}
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-zinc-200">
-                    1️⃣ Top-Right Corner: Click the Blue <strong>"+ Create Token"</strong> Button
-                  </div>
-                  <div className="p-3 bg-[#18181c] border border-[#2a2a30] rounded-lg flex items-center justify-between">
-                    <span className="text-zinc-400 text-[11px]">API Tokens List Page</span>
-                    <div className="px-4 py-1.5 bg-[#0051c3] text-white text-xs font-semibold rounded-full shadow flex items-center gap-1">
-                      <span>+</span> Create Token
-                    </div>
-                  </div>
-                </div>
-
-                {/* Step 2 Mock: Custom Token -> Get Started */}
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-zinc-200">
-                    2️⃣ Under <strong>"Custom token"</strong>: Click <strong>"Get started"</strong>
-                  </div>
-                  <div className="p-3 bg-[#18181c] border border-[#2a2a30] rounded-lg space-y-2">
-                    <div className="text-[11px] font-bold text-white">Custom token</div>
-                    <div className="text-[10px] text-zinc-400">Create a custom API token by configuring your permissions by hand.</div>
-                    <div className="flex items-center justify-between bg-[#101014] p-2 rounded border border-[#2d2d35]">
-                      <span className="text-[11px] text-zinc-300 font-medium">Create Custom Token</span>
-                      <div className="px-3 py-1 bg-[#0070f3] text-white text-[11px] font-bold rounded">
-                        Get started
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Step 3 Mock: Permissions Table */}
-                <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-zinc-200">
-                    3️⃣ Under <strong>"Permissions"</strong>: Click <strong>"+ Add more"</strong> and set these 3 rows:
-                  </div>
-                  <div className="border border-[#333339] rounded-lg overflow-hidden font-mono text-[11px]">
-                    <div className="bg-[#1c1c20] px-3 py-1.5 text-[10px] text-zinc-400 font-semibold uppercase flex justify-between border-b border-[#333339]">
-                      <span>Group</span>
-                      <span>Category</span>
-                      <span>Access Level</span>
-                    </div>
-                    <div className="divide-y divide-[#26262b] bg-[#141418]">
-                      <div className="px-3 py-2 flex items-center justify-between text-amber-300">
-                        <span>Account</span>
-                        <span>D1</span>
-                        <span className="bg-amber-500/20 text-amber-300 px-2 py-0.5 rounded font-bold">Edit</span>
-                      </div>
-                      <div className="px-3 py-2 flex items-center justify-between text-blue-300">
-                        <span>Account</span>
-                        <span>Workers Scripts</span>
-                        <span className="bg-blue-500/20 text-blue-300 px-2 py-0.5 rounded font-bold">Edit</span>
-                      </div>
-                      <div className="px-3 py-2 flex items-center justify-between text-emerald-300">
-                        <span>Account</span>
-                        <span>Account Settings</span>
-                        <span className="bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded font-bold">Read</span>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-2.5 rounded bg-brand/10 border border-brand/30 text-[11px] text-zinc-200">
-                  📍 4️⃣ Under <strong>Account Resources</strong>: Select <code>All accounts</code>, click <strong>"Continue to summary"</strong>, then <strong>"Create Token"</strong> and paste the generated string below!
-                </div>
-              </div>
-            </div>
-
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Paste Cloudflare API Token</label>
-                <div className="flex gap-2">
-                  <input
-                    type="password"
-                    value={apiToken}
-                    onChange={e => setApiToken(e.target.value)}
-                    placeholder="Paste token string here..."
-                    className="w-full bg-[#121215] border border-[#333339] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand font-mono"
-                  />
-                  <button
-                    onClick={handleVerifyToken}
-                    disabled={isVerifyingToken || !apiToken}
-                    className="px-5 py-2 bg-brand text-white rounded-lg text-xs font-bold hover:bg-brand-hover disabled:opacity-50 flex items-center gap-1.5 flex-shrink-0"
-                  >
-                    {isVerifyingToken ? <RefreshCw className="w-4 h-4 animate-spin" /> : 'Verify Token'}
-                  </button>
-                </div>
-              </div>
-
-              {tokenVerified && (
-                <div className="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-400 flex items-center gap-2">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                  <span>✓ Cloudflare API Token Verified & Connected Successfully!</span>
-                </div>
-              )}
-
-              {accounts.length > 0 && (
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Select Cloudflare Account</label>
-                  <select
-                    value={selectedAccountId}
-                    onChange={e => handleAccountChange(e.target.value)}
-                    className="w-full bg-[#121215] border border-[#333339] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand"
-                  >
-                    {accounts.map(acc => (
-                      <option key={acc.id} value={acc.id}>
-                        {acc.name} ({acc.id})
-                      </option>
+          <StepCard
+            title="Connect Cloudflare"
+            description="Create an API token, paste it here, and pick the account to deploy to."
+            footer={
+              <>
+                <span />
+                <Button variant="primary" icon={<ArrowRightIcon />} disabled={!tokenVerified || !selectedAccountId || !workersSubdomain} onClick={() => setStep(2)}>
+                  Continue
+                </Button>
+              </>
+            }
+          >
+            <div className="grid gap-3">
+              <Text bold>1. Create a custom token with these permissions</Text>
+              <LayerCard className="p-0">
+                <Table>
+                  <Table.Header>
+                    <Table.Row>
+                      <Table.Head>Scope</Table.Head>
+                      <Table.Head>Permission</Table.Head>
+                      <Table.Head>Access</Table.Head>
+                    </Table.Row>
+                  </Table.Header>
+                  <Table.Body>
+                    {PERMISSIONS.map(([scope, perm, access]) => (
+                      <Table.Row key={perm}>
+                        <Table.Cell>{scope}</Table.Cell>
+                        <Table.Cell>{perm}</Table.Cell>
+                        <Table.Cell><Badge variant={access === 'Edit' ? 'orange' : 'neutral'}>{access}</Badge></Table.Cell>
+                      </Table.Row>
                     ))}
-                  </select>
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-end pt-4 border-t border-[#333339]">
-              <button
-                onClick={() => setStep(2)}
-                disabled={!tokenVerified || !selectedAccountId}
-                className="px-6 py-2.5 bg-brand text-white rounded-lg text-xs font-semibold hover:bg-brand-hover disabled:opacity-50 flex items-center gap-2"
-              >
-                Next: System Configuration <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 2: SECURITY & SYSTEM CONFIGURATION */}
-        {step === 2 && (
-          <div className="space-y-6">
-            <div className="flex items-center justify-between flex-wrap gap-3">
+                  </Table.Body>
+                </Table>
+              </LayerCard>
+              <Text variant="secondary" size="sm">
+                In Cloudflare: Create token, then Custom token. Under Account resources choose the account to deploy to.
+              </Text>
               <div>
-                <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                  <Shield className="w-5 h-5 text-brand" />
-                  Step 2: Admin & Deployment Configuration
-                </h2>
-                <p className="text-xs text-zinc-400 mt-1">
-                  Configure master admin credentials, worker names, and custom secret admin path.
-                </p>
-              </div>
-
-              <button
-                onClick={handleGenerateRandom}
-                className="px-3 py-1.5 bg-[#29292e] hover:bg-[#333339] border border-[#333339] rounded-lg text-xs text-brand font-medium flex items-center gap-1.5 transition-colors"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                ⚡️ Generate Random Config
-              </button>
-            </div>
-
-            <div className="space-y-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Admin Username</label>
-                  <input
-                    type="text"
-                    value={adminUsername}
-                    onChange={e => setAdminUsername(e.target.value)}
-                    className="w-full bg-[#121215] border border-[#333339] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand font-mono"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Admin Password</label>
-                  <input
-                    type="text"
-                    value={adminPassword}
-                    onChange={e => setAdminPassword(e.target.value)}
-                    placeholder="Enter or generate password..."
-                    className="w-full bg-[#121215] border border-[#333339] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand font-mono"
-                    required
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Worker Name <span className="text-zinc-500 font-normal">(Cloudflare Worker slug)</span></label>
-                  <input
-                    type="text"
-                    value={workerName}
-                    onChange={e => setWorkerName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                    placeholder="e.g. monitorflare"
-                    className="w-full bg-[#121215] border border-[#333339] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand font-mono"
-                    required
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Secret Admin Panel Path</label>
-                  <input
-                    type="text"
-                    value={adminPath}
-                    onChange={e => setAdminPath(e.target.value)}
-                    className="w-full bg-[#121215] border border-[#333339] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand font-mono"
-                    required
-                  />
-                </div>
-              </div>
-
-              {/* Live URL Preview Card */}
-              <div className="p-4 rounded-xl bg-[#121215] border border-[#333339] space-y-2">
-                <div className="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider flex items-center justify-between">
-                  <span>Live URL Preview</span>
-                  {isFetchingSubdomain && <span className="text-brand font-mono text-[10px] flex items-center gap-1"><RefreshCw className="w-3 h-3 animate-spin" /> Detecting Subdomain...</span>}
-                </div>
-                <div className="text-xs text-emerald-400 font-mono break-all">
-                  🌐 Worker Public URL: {computedWorkerBaseUrl}
-                </div>
-                <div className="text-xs text-brand font-mono break-all">
-                  🔑 Admin Dashboard URL: {computedAdminUrl}
-                </div>
+                <Button icon={<ArrowSquareOutIcon />} onClick={() => window.open(cloudflareTokenUrl, '_blank', 'noreferrer')}>
+                  Open Cloudflare API tokens
+                </Button>
               </div>
             </div>
 
-            <div className="flex justify-between pt-4 border-t border-[#333339]">
-              <button onClick={() => setStep(1)} className="px-5 py-2.5 bg-[#29292e] text-zinc-300 rounded-lg text-xs font-medium hover:bg-[#333339]">
-                ← Back
-              </button>
-              <button
-                onClick={() => setStep(3)}
-                disabled={!adminUsername || !adminPassword || !workerName}
-                className="px-6 py-2.5 bg-brand text-white rounded-lg text-xs font-semibold hover:bg-brand-hover disabled:opacity-50 flex items-center gap-2"
-              >
-                Next: Telegram Bot <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 3: TELEGRAM INTEGRATION */}
-        {step === 3 && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Bot className="w-5 h-5 text-brand" />
-                Step 3: Telegram Alert Bot (Optional)
-              </h2>
-              <p className="text-xs text-zinc-400 mt-1">
-                Configure instant Telegram notifications when health monitors detect outages.
-              </p>
+            <div className="grid gap-3">
+              <Text bold>2. Paste the token</Text>
+              <div className="flex flex-wrap items-end gap-2">
+                <div className="min-w-64 flex-1">
+                  <SensitiveInput
+                    label="API token"
+                    value={apiToken}
+                    onChange={(e) => {
+                      setApiToken(e.target.value);
+                      setTokenVerified(false);
+                    }}
+                    placeholder="Paste the token"
+                  />
+                </div>
+                <Button variant={tokenVerified ? 'secondary' : 'primary'} loading={isVerifyingToken} disabled={!apiToken.trim()} onClick={handleVerifyToken}>
+                  {tokenVerified ? 'Verified' : 'Verify token'}
+                </Button>
+              </div>
             </div>
 
-            <div className="space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Telegram Bot Token</label>
-                <input
-                  type="text"
-                  value={botToken}
-                  onChange={e => setBotToken(e.target.value)}
-                  placeholder="123456789:ABCDefgh..."
-                  className="w-full bg-[#121215] border border-[#333339] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand font-mono text-xs"
+            {tokenVerified && accounts.length > 0 && (
+              <div className="grid items-start gap-4 md:grid-cols-2">
+                <Select
+                  label="Account"
+                  value={selectedAccountId}
+                  onValueChange={(v) => v && handleAccountChange(v as string)}
+                  items={Object.fromEntries(accounts.map((a) => [a.id, a.name]))}
                 />
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-zinc-300 mb-1.5">Telegram Chat ID / Channel ID</label>
-                <input
-                  type="text"
-                  value={chatId}
-                  onChange={e => setChatId(e.target.value)}
-                  placeholder="-100123456789"
-                  className="w-full bg-[#121215] border border-[#333339] rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-brand font-mono text-xs"
-                />
-              </div>
-
-              {telegramStatus.message && (
-                <div
-                  className={`p-3 rounded-lg border text-xs ${
-                    telegramStatus.success ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400' : 'bg-red-500/10 border-red-500/30 text-red-400'
-                  }`}
-                >
-                  {telegramStatus.message}
-                </div>
-              )}
-            </div>
-
-            <div className="flex justify-between pt-4 border-t border-[#333339]">
-              <button onClick={() => setStep(2)} className="px-5 py-2.5 bg-[#29292e] text-zinc-300 rounded-lg text-xs font-medium hover:bg-[#333339]">
-                ← Back
-              </button>
-
-              <div className="flex gap-2">
-                {botToken && chatId && (
-                  <button
-                    onClick={handleTestTelegram}
-                    disabled={testingTelegram}
-                    className="px-4 py-2.5 bg-[#29292e] text-zinc-200 rounded-lg text-xs font-medium hover:bg-[#333339] flex items-center gap-1.5"
-                  >
-                    {testingTelegram ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : '✈️ Test Telegram Connection'}
-                  </button>
-                )}
-                <button
-                  onClick={() => setStep(4)}
-                  className="px-6 py-2.5 bg-brand text-white rounded-lg text-xs font-semibold hover:bg-brand-hover flex items-center gap-2"
-                >
-                  Next: Review & Provision <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 4: AUTOMATED PROVISIONING */}
-        {step === 4 && (
-          <div className="space-y-6">
-            <div>
-              <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                <Sparkles className="w-5 h-5 text-brand" />
-                Step 4: Provision Cloudflare Resources
-              </h2>
-              <p className="text-xs text-zinc-400 mt-1">
-                Click below to provision the D1 Database and seed your configuration via Cloudflare REST API.
-              </p>
-            </div>
-
-            {/* Live Progress Logs */}
-            <div className="p-4 rounded-xl bg-[#121215] border border-[#333339] space-y-2 max-h-60 overflow-y-auto">
-              {deployLogs.length === 0 ? (
-                <div className="text-xs text-zinc-500 text-center py-4">Click "Run Auto-Deploy" to start Cloudflare provisioning.</div>
-              ) : (
-                deployLogs.map((log, i) => (
-                  <div
-                    key={i}
-                    className={`text-xs font-mono flex items-center gap-2 ${
-                      log.status === 'success' ? 'text-emerald-400' : log.status === 'error' ? 'text-red-400' : 'text-amber-400'
-                    }`}
-                  >
-                    {log.status === 'pending' && <RefreshCw className="w-3 h-3 animate-spin" />}
-                    {log.status === 'success' && <CheckCircle2 className="w-3 h-3" />}
-                    {log.status === 'error' && <AlertCircle className="w-3 h-3" />}
-                    <span>{log.msg}</span>
-                  </div>
-                ))
-              )}
-            </div>
-
-            <div className="flex justify-between pt-4 border-t border-[#333339]">
-              <button onClick={() => setStep(3)} disabled={isDeploying} className="px-5 py-2.5 bg-[#29292e] text-zinc-300 rounded-lg text-xs font-medium hover:bg-[#333339] disabled:opacity-50">
-                ← Back
-              </button>
-
-              <button
-                onClick={handleRunAutoDeploy}
-                disabled={isDeploying}
-                className="px-8 py-3 bg-brand text-white rounded-lg text-sm font-bold hover:bg-brand-hover disabled:opacity-50 flex items-center gap-2 shadow-lg shadow-brand/20"
-              >
-                {isDeploying ? <RefreshCw className="w-4 h-4 animate-spin" /> : '🚀 Run Auto-Provisioning & Deploy'}
-              </button>
-            </div>
-          </div>
-        )}
-
-        {/* STEP 5: DEPLOYMENT COMPLETE & SECRETS CARD */}
-        {step === 5 && deploymentResult && (
-          <div className="space-y-6 text-center">
-            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 mb-2">
-              <CheckCircle2 className="w-10 h-10" />
-            </div>
-
-            <div>
-              <h2 className="text-2xl font-bold text-white">MonitorFlare Successfully Provisioned!</h2>
-              <p className="text-xs text-zinc-400 mt-1">Your D1 database, security credentials, and alert settings are configured in Cloudflare.</p>
-            </div>
-
-            {/* Secret Credentials Card */}
-            <div className="text-left bg-[#121215] border border-[#333339] rounded-xl p-5 space-y-4">
-              <div className="flex items-center justify-between border-b border-[#333339] pb-3">
-                <span className="text-xs font-bold text-white uppercase tracking-wider">Deployment Summary</span>
-                <button
-                  onClick={() => copyToClipboard(
-                    [
-                      'MonitorFlare installation',
-                      `Status Page: ${deploymentResult.workerBaseUrl}`,
-                      `Admin Panel: ${deploymentResult.adminUrl}`,
-                      `Admin Username: ${adminUsername}`,
-                      `Admin Password: ${adminPassword}`,
-                      `Worker Name: ${activeWorkerName}`,
-                      `D1 Database ID: ${deploymentResult.databaseId}`,
-                    ].join('\n'),
-                    'all'
+                <div className="grid gap-1.5">
+                  <Text bold size="sm">workers.dev subdomain</Text>
+                  {isFetchingSubdomain ? (
+                    <div className="flex h-9 items-center gap-2"><Loader size="sm" /><Text variant="secondary">Detecting…</Text></div>
+                  ) : workersSubdomain ? (
+                    <div className="flex h-9 items-center"><Text variant="mono">{workersSubdomain}.workers.dev</Text></div>
+                  ) : (
+                    <div className="flex h-9 items-center"><Text variant="error" size="sm">Not available for this account</Text></div>
                   )}
-                  className="px-2.5 py-1 bg-[#29292e] hover:bg-[#333339] text-zinc-300 rounded text-[11px] font-mono flex items-center gap-1"
-                >
-                  {copiedField === 'all' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                  Copy all details
-                </button>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Admin Panel URL</label>
-                <div className="flex gap-2">
-                  <input type="text" readOnly value={deploymentResult.adminUrl} className="w-full bg-[#1c1c20] border border-[#333339] rounded-lg px-3 py-1.5 text-xs text-brand font-mono" />
-                  <button onClick={() => copyToClipboard(deploymentResult.adminUrl!, 'url')} className="px-3 py-1.5 bg-[#29292e] text-zinc-300 rounded-lg text-xs flex items-center gap-1">
-                    {copiedField === 'url' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                  </button>
                 </div>
               </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Admin Username</label>
-                  <div className="flex gap-2">
-                    <input type="text" readOnly value={adminUsername} className="w-full bg-[#1c1c20] border border-[#333339] rounded-lg px-3 py-1.5 text-xs text-white font-mono" />
-                    <button onClick={() => copyToClipboard(adminUsername, 'user')} className="px-3 py-1.5 bg-[#29292e] text-zinc-300 rounded-lg text-xs">
-                      {copiedField === 'user' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-zinc-400 mb-1">Admin Password</label>
-                  <div className="flex gap-2">
-                    <input type="text" readOnly value={adminPassword} className="w-full bg-[#1c1c20] border border-[#333339] rounded-lg px-3 py-1.5 text-xs text-white font-mono" />
-                    <button onClick={() => copyToClipboard(adminPassword, 'pwd')} className="px-3 py-1.5 bg-[#29292e] text-zinc-300 rounded-lg text-xs">
-                      {copiedField === 'pwd' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {/* Wrangler.toml Generated Config Snippet */}
-              {deploymentResult.wranglerToml && (
-                <div className="pt-2">
-                  <div className="flex items-center justify-between mb-1.5">
-                    <label className="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
-                      <FileCode className="w-3.5 h-3.5 text-brand" />
-                      Generated <code>wrangler.toml</code> for your repository:
-                    </label>
-                    <button
-                      onClick={() => copyToClipboard(deploymentResult.wranglerToml!, 'toml')}
-                      className="px-2.5 py-1 bg-[#29292e] hover:bg-[#333339] text-zinc-300 rounded text-[11px] font-mono flex items-center gap-1"
-                    >
-                      {copiedField === 'toml' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
-                      Copy wrangler.toml
-                    </button>
-                  </div>
-                  <pre className="p-3 bg-[#0d0d10] border border-[#2a2a30] rounded-lg text-[11px] text-emerald-400 font-mono overflow-x-auto whitespace-pre">
-                    {deploymentResult.wranglerToml}
-                  </pre>
-                </div>
-              )}
-            </div>
-
-            <div className="pt-4 flex justify-center">
-              <a
-                href={deploymentResult.adminUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="px-8 py-3 bg-brand text-white rounded-lg text-sm font-bold hover:bg-brand-hover inline-flex items-center gap-2 shadow-lg shadow-brand/20 no-underline"
-              >
-                Open Admin Dashboard <ExternalLink className="w-4 h-4" />
-              </a>
-            </div>
-          </div>
+            )}
+          </StepCard>
         )}
 
-      </div>
+        {step === 2 && (
+          <StepCard
+            title="Configure your instance"
+            description="Admin sign-in and where the Worker lives. Save the password: it is not shown again after setup."
+            footer={
+              <>
+                {back(1)}
+                <Button
+                  variant="primary"
+                  icon={<ArrowRightIcon />}
+                  disabled={!adminUsername.trim() || adminPassword.length < 6 || !workerName.trim() || !adminPath.trim()}
+                  onClick={() => setStep(3)}
+                >
+                  Continue
+                </Button>
+              </>
+            }
+          >
+            <div>
+              <Button icon={<ShuffleIcon />} onClick={handleGenerateRandom}>Generate secure values</Button>
+            </div>
+            <div className="grid items-start gap-4 md:grid-cols-2">
+              <Input label="Admin username" value={adminUsername} onChange={(e) => setAdminUsername(e.target.value)} />
+              <SensitiveInput
+                label="Admin password"
+                value={adminPassword}
+                onChange={(e) => setAdminPassword(e.target.value)}
+                description="At least 6 characters."
+                error={adminPassword && adminPassword.length < 6 ? { message: 'Too short', match: true } : undefined}
+              />
+              <Input
+                label="Worker name"
+                value={workerName}
+                onChange={(e) => setWorkerName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                description="Lowercase letters, numbers and dashes."
+              />
+              <Input
+                label="Admin panel path"
+                value={adminPath}
+                onChange={(e) => setAdminPath(e.target.value)}
+                description="A hard-to-guess path keeps the panel hidden."
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Text bold size="sm">Admin panel URL</Text>
+              <Text variant="mono">{computedAdminUrl}</Text>
+            </div>
+          </StepCard>
+        )}
+
+        {step === 3 && (
+          <StepCard
+            title="Telegram alerts"
+            description="Optional. Get a message when a service goes down or recovers. You can also add this later in the admin panel."
+            footer={
+              <>
+                {back(2)}
+                <Button variant="primary" icon={<ArrowRightIcon />} onClick={() => setStep(4)}>
+                  {botToken && chatId ? 'Continue' : 'Skip for now'}
+                </Button>
+              </>
+            }
+          >
+            <div className="grid items-start gap-4 md:grid-cols-2">
+              <SensitiveInput label="Bot token" required={false} value={botToken} onChange={(e) => setBotToken(e.target.value)} placeholder="123456789:ABCdef…" />
+              <Input label="Chat ID" required={false} value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="-100123456789" />
+            </div>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button icon={<PaperPlaneTiltIcon />} loading={testingTelegram} disabled={!botToken || !chatId} onClick={handleTestTelegram}>
+                Send test message
+              </Button>
+              {telegramStatus.message && (
+                <Text variant={telegramStatus.success ? 'success' : 'error'} size="sm">
+                  {telegramStatus.message.replace(/^[✓✗]\s*/, '')}
+                </Text>
+              )}
+            </div>
+          </StepCard>
+        )}
+
+        {step === 4 && (
+          <StepCard
+            title="Deploy"
+            description="Creates a D1 database, uploads the Worker and turns on the 1-minute check schedule."
+            footer={
+              <>
+                {back(3)}
+                <Button variant="primary" icon={<RocketLaunchIcon />} loading={isDeploying} onClick={handleRunAutoDeploy}>
+                  {deployLogs.some((l) => l.status === 'error') ? 'Try again' : 'Deploy MonitorFlare'}
+                </Button>
+              </>
+            }
+          >
+            <dl className="grid gap-x-6 gap-y-2 text-sm sm:grid-cols-[auto_1fr]">
+              <Text as="dt" variant="secondary">Account</Text>
+              <Text as="dd">{accounts.find((a) => a.id === selectedAccountId)?.name}</Text>
+              <Text as="dt" variant="secondary">Worker</Text>
+              <Text as="dd" variant="mono">{computedWorkerBaseUrl}</Text>
+              <Text as="dt" variant="secondary">Admin user</Text>
+              <Text as="dd">{adminUsername}</Text>
+              <Text as="dt" variant="secondary">Telegram</Text>
+              <Text as="dd">{botToken && chatId ? 'Configured' : 'Not configured'}</Text>
+            </dl>
+            {deployLogs.length > 0 && (
+              <div className="grid gap-2 rounded-lg bg-kumo-recessed px-4 py-3" aria-live="polite">
+                {deployLogs.map((log) => (
+                  <div key={log.msg} className="flex items-start gap-2">
+                    <span className="flex h-lh items-center">
+                      {log.status === 'success' ? (
+                        <CheckCircleIcon size={16} weight="fill" className="text-kumo-success" />
+                      ) : log.status === 'error' ? (
+                        <XCircleIcon size={16} weight="fill" className="text-kumo-danger" />
+                      ) : (
+                        <CircleIcon size={16} className="animate-pulse text-kumo-subtle" />
+                      )}
+                    </span>
+                    <Text size="sm" variant={log.status === 'error' ? 'error' : 'body'}>
+                      {log.msg.replace(/^[✓✗🚀]\s*/u, '')}
+                    </Text>
+                  </div>
+                ))}
+                <div ref={logEnd} />
+              </div>
+            )}
+          </StepCard>
+        )}
+
+        {step === 5 && deploymentResult && (
+          <section className="grid gap-6">
+            <div className="grid justify-items-center gap-1.5 text-center">
+              <CheckCircleIcon size={40} weight="fill" className="text-kumo-success" />
+              <Text variant="heading" size="lg" as="h2">MonitorFlare is live</Text>
+              <Text variant="secondary">Save these details now. The password is not stored anywhere you can read it back.</Text>
+            </div>
+
+            <div className="grid gap-3">
+              <div className="flex items-center justify-between gap-2">
+                <Text variant="heading" as="h3">Your installation</Text>
+                <Button size="sm" icon={copiedAll ? <CheckIcon /> : <CopyIcon />} onClick={copyAll}>
+                  {copiedAll ? 'Copied' : 'Copy all details'}
+                </Button>
+              </div>
+              <LayerCard>
+                <LayerCard.Primary className="grid gap-4 px-5 py-4">
+                  {[
+                    ['Status page', deploymentResult.workerBaseUrl!],
+                    ['Admin panel', deploymentResult.adminUrl!],
+                    ['Admin username', adminUsername],
+                  ].map(([label, value]) => (
+                    <div key={label} className="grid gap-1.5">
+                      <Text bold size="sm">{label}</Text>
+                      <ClipboardText text={value} />
+                    </div>
+                  ))}
+                  <div className="grid gap-1.5">
+                    <Text bold size="sm">Admin password</Text>
+                    <ClipboardText text={adminPassword} masked />
+                  </div>
+                </LayerCard.Primary>
+              </LayerCard>
+            </div>
+
+            {deploymentResult.wranglerToml && (
+              <div className="grid gap-3">
+                <div className="grid gap-1">
+                  <Text variant="heading" as="h3">
+                    <span className="font-mono text-[0.9em]">wrangler.toml</span> for manual deploys
+                  </Text>
+                  <Text variant="secondary">Only needed if you later deploy from the repository with Wrangler.</Text>
+                </div>
+                <div className="relative">
+                  <pre className="overflow-x-auto rounded-lg bg-kumo-recessed px-4 py-3 font-mono text-[13px]">{deploymentResult.wranglerToml}</pre>
+                  <div className="absolute top-2 right-2">
+                    <ClipboardText text="Copy" textToCopy={deploymentResult.wranglerToml} size="sm" />
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-center">
+              <Button variant="primary" icon={<ArrowSquareOutIcon />} onClick={() => window.open(deploymentResult.adminUrl, '_blank', 'noreferrer')}>
+                Open admin panel
+              </Button>
+            </div>
+          </section>
+        )}
+      </main>
     </div>
   );
 }
