@@ -29923,8 +29923,8 @@ init_performance2();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
-var BUILD_ID = "mf-build-5cfc54fc2b36";
-var BUILD_TIME = "2026-12-21T13:46:41.178Z";
+var BUILD_ID = "mf-build-285acce1d598";
+var BUILD_TIME = "2026-12-21T13:48:51.131Z";
 
 // src/modules/settings/update.ts
 var REPO = "s7net/MonitorFlare-installer";
@@ -29932,29 +29932,52 @@ var BUNDLE_PATH = "public/worker-bundle.js";
 async function latestCommit() {
   try {
     const res = await fetch(`https://api.github.com/repos/${REPO}/commits/main`, {
-      headers: { "User-Agent": "MonitorFlare", Accept: "application/vnd.github.sha" }
+      headers: { "User-Agent": "MonitorFlare", Accept: "application/vnd.github.sha" },
+      signal: AbortSignal.timeout(5e3)
     });
-    const sha = (await res.text()).trim();
-    if (res.ok && /^[0-9a-f]{40}$/.test(sha))
+    if (!res.ok)
+      return void 0;
+    const body = (await res.text()).trim();
+    const sha = body.startsWith("{") ? JSON.parse(body).sha : body;
+    if (typeof sha === "string" && /^[0-9a-f]{40}$/.test(sha))
       return sha;
   } catch {
   }
   return void 0;
 }
 __name(latestCommit, "latestCommit");
-async function fetchLatestRelease() {
-  const commit = await latestCommit();
-  if (!commit)
-    throw new Error("Unable to verify the latest GitHub commit. Try again later.");
-  const url = `https://raw.githubusercontent.com/${REPO}/${commit}/${BUNDLE_PATH}`;
-  const res = await fetch(url);
+async function downloadRelease(commit) {
+  const url = new URL(`https://raw.githubusercontent.com/${REPO}/${commit ?? "main"}/${BUNDLE_PATH}`);
+  if (!commit) {
+    url.searchParams.set("current", BUILD_ID);
+    url.searchParams.set("minute", String(Math.floor(Date.now() / 6e4)));
+  }
+  const res = await fetch(url.toString(), { signal: AbortSignal.timeout(15e3) });
   if (!res.ok)
     throw new Error(`Could not download the release bundle (HTTP ${res.status})`);
   const code = await res.text();
   const ids = code.match(/mf-build-[0-9a-f]{12}/g);
   if (ids?.length !== 1)
     throw new Error("Invalid release build ID");
-  return { code, buildId: ids[0], commit };
+  const buildId = ids[0];
+  if (buildId !== BUILD_ID) {
+    const timestamp = code.match(/^var BUILD_TIME = "([^"]+)";/m)?.[1];
+    if (!timestamp || !(Date.parse(timestamp) > Date.parse(BUILD_TIME))) {
+      throw new Error("Release metadata is missing or older than the running build. Check again shortly.");
+    }
+  }
+  return { code, buildId, commit };
+}
+__name(downloadRelease, "downloadRelease");
+async function fetchLatestRelease() {
+  const commit = await latestCommit();
+  if (commit) {
+    try {
+      return await downloadRelease(commit);
+    } catch {
+    }
+  }
+  return downloadRelease();
 }
 __name(fetchLatestRelease, "fetchLatestRelease");
 var CF = "https://api.cloudflare.com/client/v4";
