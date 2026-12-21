@@ -760,7 +760,24 @@ crons = ["* * * * *"]`;
             <div className="text-left bg-[#121215] border border-[#333339] rounded-xl p-5 space-y-4">
               <div className="flex items-center justify-between border-b border-[#333339] pb-3">
                 <span className="text-xs font-bold text-white uppercase tracking-wider">Deployment Summary</span>
-                <span className="text-[10px] bg-emerald-500/20 text-emerald-400 px-2 py-0.5 rounded font-mono font-semibold">Ready to Use</span>
+                <button
+                  onClick={() => copyToClipboard(
+                    [
+                      'MonitorFlare installation',
+                      `Status Page: ${deploymentResult.workerBaseUrl}`,
+                      `Admin Panel: ${deploymentResult.adminUrl}`,
+                      `Admin Username: ${adminUsername}`,
+                      `Admin Password: ${adminPassword}`,
+                      `Worker Name: ${activeWorkerName}`,
+                      `D1 Database ID: ${deploymentResult.databaseId}`,
+                    ].join('\n'),
+                    'all'
+                  )}
+                  className="px-2.5 py-1 bg-[#29292e] hover:bg-[#333339] text-zinc-300 rounded text-[11px] font-mono flex items-center gap-1"
+                >
+                  {copiedField === 'all' ? <Check className="w-3 h-3 text-emerald-400" /> : <Copy className="w-3 h-3" />}
+                  Copy all details
+                </button>
               </div>
 
               <div>
