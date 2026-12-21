@@ -29923,8 +29923,8 @@ init_performance2();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
-var BUILD_ID = "mf-build-285acce1d598";
-var BUILD_TIME = "2026-12-21T13:48:51.131Z";
+var BUILD_ID = "mf-build-9e02f3ed717c";
+var BUILD_TIME = "2026-12-21T13:50:16.020Z";
 
 // src/modules/settings/update.ts
 var REPO = "s7net/MonitorFlare-installer";
@@ -29946,6 +29946,19 @@ async function latestCommit() {
   return void 0;
 }
 __name(latestCommit, "latestCommit");
+async function feedCommit() {
+  try {
+    const res = await fetch(`https://github.com/${REPO}/commits/main.atom`, {
+      headers: { "User-Agent": "MonitorFlare", Accept: "application/atom+xml" },
+      signal: AbortSignal.timeout(5e3)
+    });
+    if (res.ok)
+      return (await res.text()).match(/<id>tag:github\.com,2008:Grit::Commit\/([0-9a-f]{40})<\/id>/)?.[1];
+  } catch {
+  }
+  return void 0;
+}
+__name(feedCommit, "feedCommit");
 async function downloadRelease(commit) {
   const url = new URL(`https://raw.githubusercontent.com/${REPO}/${commit ?? "main"}/${BUNDLE_PATH}`);
   if (!commit) {
@@ -29970,7 +29983,7 @@ async function downloadRelease(commit) {
 }
 __name(downloadRelease, "downloadRelease");
 async function fetchLatestRelease() {
-  const commit = await latestCommit();
+  const commit = await latestCommit() ?? await feedCommit();
   if (commit) {
     try {
       return await downloadRelease(commit);
