@@ -10,16 +10,15 @@ export interface CloudflareAccount {
  * Set VITE_CORS_PROXY_URL in the .env file to configure this address.
  * After changing .env, run "npm run build" to apply.
  */
-const PROXY_BASE = `${import.meta.env.VITE_CORS_PROXY_URL}/proxy`;
+// .env is not in git, so hosted builds (Cloudflare Pages) fall back to the public proxy.
+const DEFAULT_CORS_PROXY_URL = 'https://monitorflare-cors-proxy.glynet-org-bc5.workers.dev';
+const PROXY_BASE = `${import.meta.env.VITE_CORS_PROXY_URL || DEFAULT_CORS_PROXY_URL}/proxy`;
 
 /**
  * Build a proxied URL for a given Cloudflare API path.
  * e.g. cfUrl('/client/v4/accounts') → https://proxy.../proxy/client/v4/accounts
  */
 function cfUrl(path: string): string {
-  if (!import.meta.env.VITE_CORS_PROXY_URL) {
-    throw new Error('VITE_CORS_PROXY_URL is not set. Add it to .env and rebuild the installer.');
-  }
   return `${PROXY_BASE}${path}`;
 }
 
@@ -437,11 +436,13 @@ export class CloudflareService {
       body: formData,
     });
 
-    const data = (await res.json()) as { success: boolean; errors?: Array<{ message: string }> };
+    const data = (await res.json()) as { success: boolean; errors?: Array<{ code?: number; message: string }> };
     if (res.ok && data.success) {
       return true;
     }
-    throw new Error(data.errors?.[0]?.message || 'Failed to deploy Worker script to Cloudflare');
+    const err = data.errors?.[0];
+    const hint = res.status === 403 ? ' The API token needs "Account → Workers Scripts → Edit" on this account.' : '';
+    throw new Error(`${err?.message || 'Failed to deploy Worker script to Cloudflare'} (HTTP ${res.status}${err?.code ? `, code ${err.code}` : ''}).${hint}`);
   }
 
   /**
