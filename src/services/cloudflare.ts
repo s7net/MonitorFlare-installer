@@ -409,6 +409,7 @@ export class CloudflareService {
       compatibility_date: '2024-09-23',
       compatibility_flags: ['nodejs_compat_v2'],
       bindings: [
+        { name: 'CF_API_TOKEN', type: 'secret_text', text: cleanToken },
         {
           name: 'DB',
           type: 'd1',

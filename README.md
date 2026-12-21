@@ -6,7 +6,7 @@ A 100% client-side React SPA app built with Vite and TailwindCSS to provision an
 
 ## 🌟 Key Features
 
-- **100% Client-Side & Zero-Server Security**: Runs completely inside the browser. Your Cloudflare API Token is never sent to any third-party server.
+- **Update credentials** — The installer forwards requests through its configured CORS proxy and saves the installation token as the Worker secret `CF_API_TOKEN`. Use a trusted proxy and scope the token to the target account. Rotate or remove the secret in Cloudflare Workers settings.
 - **Automated Cloudflare D1 Provisioning**: Creates the `monitorflare` D1 database and applies all migrations (`0000_initial.sql` through `0004_retries_and_backup_bot.sql`) via Cloudflare REST API.
 - **Random Credentials Generator**: One-click generation of secure random admin username, 16-character password, and hidden admin path.
 - **Telegram Connection Verification**: Instant client-side testing for Telegram alert bot credentials.

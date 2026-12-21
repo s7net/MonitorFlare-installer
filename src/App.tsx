@@ -249,7 +249,7 @@ export default function App() {
         base_url: computedWorkerBaseUrl,
         brand_name: brandName,
         brand_logo_url: brandLogoUrl,
-        // Lets in-app updates find this Worker; the API token is not stored.
+        // The update token is a Worker secret. Only the target IDs go into D1.
         cf_account_id: selectedAccountId,
         cf_worker_name: activeWorkerName,
       };
@@ -269,7 +269,7 @@ export default function App() {
 
       // 4. Fetch Pre-compiled Worker Code & Upload to Cloudflare Workers API
       addLog(`Fetching pre-compiled MonitorFlare Worker code...`, 'pending');
-      const bundleRes = await fetch('/worker-bundle.js');
+      const bundleRes = await fetch('/worker-bundle.js', { cache: 'no-store' });
       if (!bundleRes.ok) {
         throw new Error('Failed to load pre-compiled MonitorFlare Worker code from installer.');
       }
@@ -342,6 +342,8 @@ crons = ["* * * * *"]`;
       });
 
       addLog('🚀 100% Automated Deployment & Launch Complete!', 'success');
+      setApiToken('');
+      setTokenVerified(false);
       setStep(5);
     } catch (err: any) {
       setErrorMsg(err.message || 'Auto-deployment encountered an error');
@@ -443,6 +445,9 @@ crons = ["* * * * *"]`;
 
             <div className="grid gap-3">
               <Text bold>2. Paste the token</Text>
+              <Text variant="secondary" size="sm">
+                The installer sends the token through its Cloudflare API proxy and saves it as a Worker secret for future updates.
+              </Text>
               <div className="flex flex-wrap items-end gap-2">
                 <div className="min-w-64 flex-1">
                   <SensitiveInput
