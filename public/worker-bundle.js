@@ -36948,8 +36948,10 @@ var monitoringRoutes = new Elysia({ prefix: "/api" }).derive(async ({ store }) =
   services2.sort((a, b) => groupRank(a) - groupRank(b) || rank(a) - rank(b));
   if (query.summary === "1") {
     const { results } = await store.DB.prepare(`
-        SELECT service_id, status, response_time, MAX(timestamp) AS checked
-        FROM health_checks GROUP BY service_id
+        SELECT s.id AS service_id, h.status, h.response_time
+        FROM services s JOIN health_checks h ON h.id = (
+          SELECT id FROM health_checks WHERE service_id = s.id ORDER BY timestamp DESC LIMIT 1
+        )
       `).all();
     const latest = new Map(results.map((row) => [row.service_id, row]));
     return services2.map((s) => {
@@ -56728,8 +56730,8 @@ init_performance2();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
-var BUILD_ID = "mf-build-db5d727cb120";
-var BUILD_TIME = "2026-12-21T18:03:28.261Z";
+var BUILD_ID = "mf-build-b4d853393788";
+var BUILD_TIME = "2026-12-22T04:17:27.544Z";
 
 // src/modules/settings/update.ts
 function updateToken(env4, settings2) {
@@ -57458,7 +57460,30 @@ var uiRoutes = new Elysia({ aot: false }).get("/_app/app.js", () => asset(UI_JS,
 
 // src/app.ts
 init_maintenance();
-var createApp = /* @__PURE__ */ __name((env4) => new Elysia({ aot: false, name: "monitorflare" }).state({ DB: env4.DB }).state("CF_API_TOKEN", env4.CF_API_TOKEN || "").state("ADMIN_PASSWORD", env4.ADMIN_PASSWORD || "").state("ADMIN_PASSWORD_HASH", env4.ADMIN_PASSWORD_HASH || "").state("SESSION_SECRET", env4.SESSION_SECRET || "").state("TELEGRAM_BOT_TOKEN", env4.TELEGRAM_BOT_TOKEN || "").state("TELEGRAM_CHAT_ID", env4.TELEGRAM_CHAT_ID || "").state("TELEGRAM_BACKUP_CHAT_ID", env4.TELEGRAM_BACKUP_CHAT_ID || "").use(cors({ credentials: true, origin: true })).use(authRoutes).use(monitoringRoutes).use(notificationRoutes).use(settingsRoutes).use(incidentRoutes).use(maintenanceRoutes).use(uiRoutes), "createApp");
+
+// src/shared/database/indexes.ts
+init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
+init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
+init_performance2();
+var STATEMENTS = [
+  "CREATE INDEX IF NOT EXISTS idx_health_checks_service_time ON health_checks(service_id, timestamp)",
+  "CREATE INDEX IF NOT EXISTS idx_health_checks_time ON health_checks(timestamp, service_id, status)"
+];
+var ready;
+function ensureIndexes(db) {
+  ready ??= db.batch(STATEMENTS.map((sql2) => db.prepare(sql2))).then(
+    () => void 0,
+    (err) => {
+      ready = void 0;
+      console.error("[DB] Could not create indexes:", err);
+    }
+  );
+  return ready;
+}
+__name(ensureIndexes, "ensureIndexes");
+
+// src/app.ts
+var createApp = /* @__PURE__ */ __name((env4) => new Elysia({ aot: false, name: "monitorflare" }).state({ DB: env4.DB }).state("CF_API_TOKEN", env4.CF_API_TOKEN || "").state("ADMIN_PASSWORD", env4.ADMIN_PASSWORD || "").state("ADMIN_PASSWORD_HASH", env4.ADMIN_PASSWORD_HASH || "").state("SESSION_SECRET", env4.SESSION_SECRET || "").state("TELEGRAM_BOT_TOKEN", env4.TELEGRAM_BOT_TOKEN || "").state("TELEGRAM_CHAT_ID", env4.TELEGRAM_CHAT_ID || "").state("TELEGRAM_BACKUP_CHAT_ID", env4.TELEGRAM_BACKUP_CHAT_ID || "").onBeforeHandle(() => ensureIndexes(env4.DB)).use(cors({ credentials: true, origin: true })).use(authRoutes).use(monitoringRoutes).use(notificationRoutes).use(settingsRoutes).use(incidentRoutes).use(maintenanceRoutes).use(uiRoutes), "createApp");
 
 // src/modules/health/index.ts
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
@@ -57485,6 +57510,7 @@ var HealthScheduler = class {
   }
   async run() {
     console.log("[CRON] Running monitor checks at:", (/* @__PURE__ */ new Date()).toISOString());
+    await ensureIndexes(this.env.DB);
     const db = createDatabase(this.env.DB);
     const monitoringRepo = new MonitoringRepository(db);
     const healthRepo = new HealthRepository(db);
