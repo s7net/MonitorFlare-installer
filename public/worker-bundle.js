@@ -32764,6 +32764,48 @@ var init_dns = __esm({
   }
 });
 
+// src/shared/kv.ts
+async function getSetting(db, key) {
+  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first();
+  return row?.value;
+}
+async function setSetting(db, key, value) {
+  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(key, value).run();
+}
+async function getJson(db, key, fallback) {
+  const raw = await getSetting(db, key);
+  if (!raw)
+    return fallback;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+async function setJson(db, key, value) {
+  await setSetting(db, key, JSON.stringify(value));
+}
+async function claimPeriodic(db, key, intervalMs) {
+  const last = Number(await getSetting(db, key) || 0);
+  if (Date.now() - last < intervalMs)
+    return false;
+  await setSetting(db, key, String(Date.now()));
+  return true;
+}
+var init_kv = __esm({
+  "src/shared/kv.ts"() {
+    "use strict";
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
+    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
+    init_performance2();
+    __name(getSetting, "getSetting");
+    __name(setSetting, "setSetting");
+    __name(getJson, "getJson");
+    __name(setJson, "setJson");
+    __name(claimPeriodic, "claimPeriodic");
+  }
+});
+
 // src/modules/auth/service.ts
 var failedAttemptsMap, AuthService;
 var init_service = __esm({
@@ -33070,48 +33112,6 @@ var init_globalping = __esm({
       }
     };
     __name(GlobalpingClient, "GlobalpingClient");
-  }
-});
-
-// src/shared/kv.ts
-async function getSetting(db, key) {
-  const row = await db.prepare("SELECT value FROM settings WHERE key = ?").bind(key).first();
-  return row?.value;
-}
-async function setSetting(db, key, value) {
-  await db.prepare("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)").bind(key, value).run();
-}
-async function getJson(db, key, fallback) {
-  const raw = await getSetting(db, key);
-  if (!raw)
-    return fallback;
-  try {
-    return JSON.parse(raw);
-  } catch {
-    return fallback;
-  }
-}
-async function setJson(db, key, value) {
-  await setSetting(db, key, JSON.stringify(value));
-}
-async function claimPeriodic(db, key, intervalMs) {
-  const last = Number(await getSetting(db, key) || 0);
-  if (Date.now() - last < intervalMs)
-    return false;
-  await setSetting(db, key, String(Date.now()));
-  return true;
-}
-var init_kv = __esm({
-  "src/shared/kv.ts"() {
-    "use strict";
-    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
-    init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
-    init_performance2();
-    __name(getSetting, "getSetting");
-    __name(setSetting, "setSetting");
-    __name(getJson, "getJson");
-    __name(setJson, "setJson");
-    __name(claimPeriodic, "claimPeriodic");
   }
 });
 
@@ -34039,13 +34039,14 @@ var init_checker = __esm({
     init_globalping();
     init_maintenance();
     HealthChecker = class {
-      constructor(healthRepository, monitoringRepository, notificationService, settings2, maintenance = [], queue) {
+      constructor(healthRepository, monitoringRepository, notificationService, settings2, maintenance = [], queue, buffer) {
         this.healthRepository = healthRepository;
         this.monitoringRepository = monitoringRepository;
         this.notificationService = notificationService;
         this.settings = settings2;
         this.maintenance = maintenance;
         this.queue = queue;
+        this.buffer = buffer;
       }
       async write(statements) {
         if (this.queue)
@@ -34157,7 +34158,7 @@ var init_checker = __esm({
         }
         const isEffectivelyUnhealthy = !isHealthy && consecutiveFails >= maxRetries;
         const currentStatus = isEffectivelyUnhealthy ? "unhealthy" : "healthy";
-        const statements = this.healthRepository.record(service.id, { healthy: isHealthy, responseTime, statusCode, error: errorMsg, region });
+        const statements = this.healthRepository.record(service.id, { healthy: isHealthy, responseTime, statusCode, error: errorMsg, region }, /* @__PURE__ */ new Date(), this.buffer);
         if (service.lastStatus !== currentStatus || (service.consecutiveFails || 0) !== consecutiveFails) {
           statements.push(this.healthRepository.saveState(
             service.id,
@@ -36644,23 +36645,44 @@ init_repository();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
+init_kv();
 var SLOT = 900;
+var BUFFER_KEY = "check_buffer";
 var HealthRepository = class {
   constructor(db) {
     this.db = db;
   }
-  /** Statements that record one check; run them alone or in the cron's batch. */
-  record(serviceId, check, at = /* @__PURE__ */ new Date()) {
+  /** Adds counters to a service's quarter-hour; the newest check's status wins. */
+  addToSlot(serviceId, slot, c, bufferWas) {
+    const guard = bufferWas === void 0 ? "" : `AND COALESCE((SELECT value FROM settings WHERE key = '${BUFFER_KEY}'), '{}') = ?11`;
+    return this.db.prepare(`
+      INSERT INTO check_slots (service_id, slot, total, healthy, down, rt_sum, rt_count, last_status, last_rt, last_at)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10 WHERE EXISTS (SELECT 1 FROM services WHERE id = ?1) ${guard}
+      ON CONFLICT (service_id, slot) DO UPDATE SET
+        total = total + excluded.total, healthy = healthy + excluded.healthy, down = down + excluded.down,
+        rt_sum = rt_sum + excluded.rt_sum, rt_count = rt_count + excluded.rt_count,
+        last_status = CASE WHEN excluded.last_at >= COALESCE(last_at, 0) THEN excluded.last_status ELSE last_status END,
+        last_rt = CASE WHEN excluded.last_at >= COALESCE(last_at, 0) THEN excluded.last_rt ELSE last_rt END,
+        last_at = MAX(COALESCE(last_at, 0), excluded.last_at)
+    `).bind(serviceId, slot, ...c, ...bufferWas === void 0 ? [] : [bufferWas]);
+  }
+  /**
+   * Statements that record one check. With a buffer (the cron), the counters go into it instead of
+   * a D1 row per service per minute; flushBuffer() writes them every few minutes. Failures are kept at once.
+   */
+  record(serviceId, check, at = /* @__PURE__ */ new Date(), buffer) {
     const ts = Math.floor(at.getTime() / 1e3);
     const ok = check.healthy ? 1 : 0;
-    const statements = [this.db.prepare(`
-      INSERT INTO check_slots (service_id, slot, total, healthy, down, rt_sum, rt_count, last_status, last_rt, last_at)
-      SELECT ?1, ?2, 1, ?3, 1 - ?3, ?3 * ?4, ?3, ?5, ?4, ?6 WHERE EXISTS (SELECT 1 FROM services WHERE id = ?1)
-      ON CONFLICT (service_id, slot) DO UPDATE SET
-        total = total + 1, healthy = healthy + excluded.healthy, down = down + excluded.down,
-        rt_sum = rt_sum + excluded.rt_sum, rt_count = rt_count + excluded.rt_count,
-        last_status = excluded.last_status, last_rt = excluded.last_rt, last_at = excluded.last_at
-    `).bind(serviceId, Math.floor(ts / SLOT), ok, Math.round(check.responseTime), ok ? "healthy" : "unhealthy", ts)];
+    const rt = Math.round(check.responseTime);
+    const c = [1, ok, 1 - ok, ok * rt, ok, ok ? "healthy" : "unhealthy", rt, ts];
+    const statements = [];
+    if (buffer) {
+      const key = `${serviceId}|${Math.floor(ts / SLOT)}`;
+      const prev = buffer[key];
+      buffer[key] = prev ? [prev[0] + 1, prev[1] + ok, prev[2] + 1 - ok, prev[3] + ok * rt, prev[4] + ok, ...ts >= prev[7] ? [c[5], rt, ts] : [prev[5], prev[6], prev[7]]] : c;
+    } else {
+      statements.push(this.addToSlot(serviceId, Math.floor(ts / SLOT), c));
+    }
     if (!ok) {
       statements.push(this.db.prepare(`
         INSERT INTO check_failures (service_id, timestamp, id, response_time, status_code, error, region)
@@ -36669,13 +36691,57 @@ var HealthRepository = class {
         serviceId,
         ts,
         crypto.randomUUID(),
-        Math.round(check.responseTime),
+        rt,
         check.statusCode ?? null,
         check.error ?? null,
         check.region ?? null
       ));
     }
     return statements;
+  }
+  async loadBuffer() {
+    const raw = await getSetting(this.db, BUFFER_KEY) || "{}";
+    try {
+      return { buffer: JSON.parse(raw), raw };
+    } catch {
+      return { buffer: {}, raw: "" };
+    }
+  }
+  /**
+   * One row while collecting; when flushing, one row per service and quarter-hour, in the same
+   * transaction. Every statement runs only if the buffer is still what was read, so a second writer
+   * at the same time (an overlapping cron, a history clear) can lose a minute but never count it twice.
+   */
+  flushBuffer(buffer, raw, flush) {
+    const entries = Object.entries(buffer);
+    const unchanged = `COALESCE((SELECT value FROM settings WHERE key = '${BUFFER_KEY}'), '{}') = ?`;
+    const save = /* @__PURE__ */ __name((v) => this.db.prepare(`INSERT INTO settings (key, value) SELECT ?, ? WHERE ${unchanged}
+      ON CONFLICT (key) DO UPDATE SET value = excluded.value`).bind(BUFFER_KEY, v, raw), "save");
+    if (flush && entries.length) {
+      return [...entries.map(([key, c]) => {
+        const at = key.lastIndexOf("|");
+        return this.addToSlot(key.slice(0, at), Number(key.slice(at + 1)), c, raw);
+      }), save("{}")];
+    }
+    const json = JSON.stringify(buffer);
+    return json === raw ? [] : [save(json)];
+  }
+  /** Moves the buffer into check_slots now, before an admin action that edits check_slots. */
+  async flushNow() {
+    const { buffer, raw } = await this.loadBuffer();
+    await this.run(this.flushBuffer(buffer, raw, true));
+  }
+  /** Buffered quarter-hours of one service, newest check first wins per slot. */
+  async pending(serviceId, sinceSeconds) {
+    const { buffer } = await this.loadBuffer();
+    const map3 = /* @__PURE__ */ new Map();
+    for (const [key, c] of Object.entries(buffer)) {
+      const at = key.lastIndexOf("|");
+      const slot = Number(key.slice(at + 1));
+      if (key.slice(0, at) === serviceId && slot >= Math.floor(sinceSeconds / SLOT))
+        map3.set(slot, c);
+    }
+    return map3;
   }
   /** Statement that stores a service's evaluated state. */
   saveState(id, status2, fails, checkedAt) {
@@ -36699,6 +36765,16 @@ var HealthRepository = class {
       const [status2, responseTime, at] = JSON.parse(r.latest);
       map3.set(r.id, { status: status2, responseTime, at: new Date(at * 1e3) });
     }
+    const { buffer } = await this.loadBuffer();
+    for (const [key, c] of Object.entries(buffer)) {
+      const id = key.slice(0, key.lastIndexOf("|"));
+      const known = map3.get(id);
+      if (known && known.at.getTime() >= c[7] * 1e3)
+        continue;
+      if (!known && !results.some((r) => r.id === id))
+        continue;
+      map3.set(id, { status: c[5], responseTime: c[6], at: new Date(c[7] * 1e3) });
+    }
     return map3;
   }
   async slots(serviceId, sinceSeconds) {
@@ -36706,7 +36782,17 @@ var HealthRepository = class {
       SELECT slot * ${SLOT} AS time, total, healthy, CASE WHEN rt_count > 0 THEN rt_sum / rt_count END AS avg
       FROM check_slots WHERE service_id = ? AND slot >= ? ORDER BY slot DESC
     `).bind(serviceId, Math.floor(sinceSeconds / SLOT)).all();
-    return results;
+    const pending = await this.pending(serviceId, sinceSeconds);
+    if (!pending.size)
+      return results;
+    const bySlot = new Map(results.map((r) => [r.time / SLOT, { ...r, rtSum: r.avg === null ? 0 : r.avg, rtCount: r.avg === null ? 0 : 1 }]));
+    for (const [slot, c] of pending) {
+      const row = await this.db.prepare("SELECT total, healthy, rt_sum, rt_count FROM check_slots WHERE service_id = ? AND slot = ?").bind(serviceId, slot).first();
+      const total = (row?.total ?? 0) + c[0], healthy = (row?.healthy ?? 0) + c[1];
+      const sum = (row?.rt_sum ?? 0) + c[3], count3 = (row?.rt_count ?? 0) + c[4];
+      bySlot.set(slot, { time: slot * SLOT, total, healthy, avg: count3 ? Math.floor(sum / count3) : null, rtSum: 0, rtCount: 0 });
+    }
+    return [...bySlot.values()].sort((a, b) => b.time - a.time).map(({ time: time3, total, healthy, avg }) => ({ time: time3, total, healthy, avg }));
   }
   /** Quarter-hours with the number of failed checks, for the hourly heatmap. */
   async downtime(serviceId, sinceSeconds) {
@@ -36714,7 +36800,13 @@ var HealthRepository = class {
       SELECT slot * ${SLOT} AS time, MIN(down, 15) AS down FROM check_slots
       WHERE service_id = ? AND slot >= ? ORDER BY slot
     `).bind(serviceId, Math.floor(sinceSeconds / SLOT)).all();
-    return results;
+    const pending = await this.pending(serviceId, sinceSeconds);
+    if (!pending.size)
+      return results;
+    const bySlot = new Map(results.map((r) => [r.time / SLOT, r.down]));
+    for (const [slot, c] of pending)
+      bySlot.set(slot, Math.min((bySlot.get(slot) ?? 0) + c[2], 15));
+    return [...bySlot].sort((a, b) => a[0] - b[0]).map(([slot, down]) => ({ time: slot * SLOT, down }));
   }
   async failures(serviceId, limit = 20) {
     const { results } = await this.db.prepare(`
@@ -36878,6 +36970,7 @@ __name(groupTree, "groupTree");
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
+init_kv();
 var TTL = { 1: 300, 7: 3600, 30: 14400 };
 var cache = /* @__PURE__ */ new Map();
 async function uptimeHistory(db, days) {
@@ -36887,13 +36980,13 @@ async function uptimeHistory(db, days) {
   let entry = cache.get(days);
   if (!entry || now >= entry.until + TTL[days]) {
     const until2 = (Math.floor(now / SLOT) + 1) * SLOT;
-    const from = until2 - days * 86400;
+    const from2 = until2 - days * 86400;
     const result = db.prepare(`
       SELECT service_id AS service, CAST((slot * ${SLOT} - ?) / ? AS INTEGER) AS slot,
              SUM(total) AS total, SUM(healthy) AS healthy
       FROM check_slots WHERE service_id IN (SELECT id FROM services) AND slot >= ? AND slot < ?
       GROUP BY service_id, 2 ORDER BY service_id, 2
-    `).bind(from, width, from / SLOT, until2 / SLOT).all().then((r) => r.results);
+    `).bind(from2, width, from2 / SLOT, until2 / SLOT).all().then((r) => r.results);
     entry = { until: now, result };
     cache.set(days, entry);
     result.catch(() => {
@@ -36902,9 +36995,29 @@ async function uptimeHistory(db, days) {
     });
   }
   const until = (Math.floor(entry.until / SLOT) + 1) * SLOT;
-  return { from: until - days * 86400, width, slots, rows: await entry.result };
+  const from = until - days * 86400;
+  return { from, width, slots, rows: withBuffer(await entry.result, await getJson(db, "check_buffer", {}), from, until, width) };
 }
 __name(uptimeHistory, "uptimeHistory");
+function withBuffer(rows, buffer, from, until, width) {
+  const keys = Object.keys(buffer);
+  if (!keys.length)
+    return rows;
+  const out = new Map(rows.map((r) => [`${r.service}|${r.slot}`, { ...r }]));
+  for (const key of keys) {
+    const at = key.lastIndexOf("|");
+    const service = key.slice(0, at), time3 = Number(key.slice(at + 1)) * SLOT;
+    if (time3 < from || time3 >= until)
+      continue;
+    const slot = Math.floor((time3 - from) / width), c = buffer[key];
+    const row = out.get(`${service}|${slot}`) ?? { service, slot, total: 0, healthy: 0 };
+    row.total += c[0];
+    row.healthy += c[1];
+    out.set(`${service}|${slot}`, row);
+  }
+  return [...out.values()].sort((a, b) => a.service < b.service ? -1 : a.service > b.service ? 1 : a.slot - b.slot);
+}
+__name(withBuffer, "withBuffer");
 
 // src/modules/monitoring/routes.ts
 function publicService(s) {
@@ -37224,6 +37337,7 @@ var monitoringRoutes = new Elysia({ prefix: "/api" }).derive(async ({ store }) =
   const quota = `(status_code = 429 AND error LIKE 'Globalping API error: 429 %')
       OR error LIKE 'Too many subrequests by single Worker invocation%'`;
   const id = params.id;
+  await healthRepository.flushNow();
   const reset = db.prepare(`UPDATE services SET consecutive_fails = 0,
       last_status = CASE WHEN last_status IN ('paused','maintenance') THEN last_status END WHERE id = ?`).bind(id);
   if (all) {
@@ -57036,8 +57150,8 @@ init_performance2();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
-var BUILD_ID = "mf-build-3efc8e1ba2e3";
-var BUILD_TIME = "2026-12-23T18:25:01.117Z";
+var BUILD_ID = "mf-build-654cdd1abaab";
+var BUILD_TIME = "2026-12-23T18:31:38.545Z";
 
 // src/modules/settings/update.ts
 function updateToken(env4, settings2) {
@@ -58003,7 +58117,8 @@ var HealthScheduler = class {
     const notificationService = new NotificationService(notificationRepo, this.env, settings2);
     const maintenance = await listWindows(this.env.DB);
     const writes = [];
-    const healthChecker = new HealthChecker(healthRepo, monitoringRepo, notificationService, settings2, maintenance, writes);
+    const { buffer, raw } = await healthRepo.loadBuffer();
+    const healthChecker = new HealthChecker(healthRepo, monitoringRepo, notificationService, settings2, maintenance, writes, buffer);
     const every = Math.max(1, settings2.checkInterval || 1);
     const due = Math.floor(Date.now() / 6e4) % every === 0;
     const services2 = due ? (await monitoringRepo.getAllServices()).filter((s) => !s.paused) : [];
@@ -58016,6 +58131,7 @@ var HealthScheduler = class {
     for (const o of outcomes)
       if (o.status === "rejected")
         console.error("[CRON] Check failed:", o.reason);
+    writes.push(...healthRepo.flushBuffer(buffer, raw, Math.floor(Date.now() / 6e4) % 15 === 14));
     await healthRepo.run(writes);
     if (await claimPeriodic(this.env.DB, "cleanup_last_run", HOUR)) {
       try {
