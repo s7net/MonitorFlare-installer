@@ -57326,8 +57326,8 @@ init_performance2();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
-var BUILD_ID = "mf-build-986057d17608";
-var BUILD_TIME = "2026-12-23T20:34:35.964Z";
+var BUILD_ID = "mf-build-aafbab5a73fb";
+var BUILD_TIME = "2026-12-23T20:38:00.238Z";
 
 // src/modules/settings/update.ts
 function updateToken(env4, settings2) {
@@ -58174,6 +58174,17 @@ ${items}
 __name(incidentsRss, "incidentsRss");
 
 // src/modules/ui/routes.ts
+var HEAL = `addEventListener('load', async () => {
+  const v = '${UI_VERSION}', key = 'mf-ui-' + v;
+  if (window.__MF_UI__ === v && getComputedStyle(document.documentElement).getPropertyValue('--mf-ui').includes(v)) return;
+  try { if (sessionStorage.getItem(key)) return; } catch (e) { return; }
+  for (let i = 0; i < 30; i++) {
+    const fresh = await Promise.all(['js', 'css'].map((ext) => fetch('/_app/app.' + ext + '?v=' + v, { cache: 'reload' })
+      .then(async (r) => { await r.arrayBuffer(); return r.headers.get('x-mf-ui') === v; }).catch(() => false)));
+    if (fresh.every(Boolean)) { sessionStorage.setItem(key, '1'); location.reload(); return; }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+});`;
 function shell(view, adminPath, title2, id) {
   const boot = JSON.stringify({ view, adminPath, [view === "incident" ? "incidentId" : "serviceId"]: id, build: BUILD_ID }).replace(/</g, "\\u003c");
   const html = `<!doctype html>
@@ -58183,7 +58194,7 @@ function shell(view, adminPath, title2, id) {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${title2}</title>
 <link rel="stylesheet" href="/_app/app.css?v=${UI_VERSION}" />${view !== "admin" && view !== "login" ? '\n<link rel="alternate" type="application/rss+xml" title="Incidents" href="/incidents.rss" />' : ""}
-<script>window.__MF__=${boot};<\/script>
+<script>window.__MF__=${boot};${HEAL}<\/script>
 <script type="module" src="/_app/app.js?v=${UI_VERSION}"><\/script>
 </head>
 <body><div id="root"></div></body>
@@ -58213,10 +58224,15 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(clients.openWindow(event.notification.data && event.notification.data.url || '/'));
 });
 `;
-var asset = /* @__PURE__ */ __name((body, type) => new Response(body, { headers: { "Content-Type": type, "Cache-Control": "public, max-age=31536000, immutable" } }), "asset");
+var asset = /* @__PURE__ */ __name((body, type, version3) => new Response(body, { headers: {
+  "Content-Type": type,
+  "X-MF-UI": UI_VERSION,
+  "Cache-Control": version3 === UI_VERSION ? "public, max-age=31536000, immutable" : "no-store"
+} }), "asset");
 var svgResponse = /* @__PURE__ */ __name((svg) => new Response(svg, { headers: { "Content-Type": "image/svg+xml; charset=utf-8", "Cache-Control": "public, max-age=60" } }), "svgResponse");
 var redirect2 = /* @__PURE__ */ __name((location) => new Response(null, { status: 302, headers: { Location: location } }), "redirect");
-var uiRoutes = new Elysia({ aot: false }).get("/_app/app.js", () => asset(UI_JS, "text/javascript; charset=utf-8")).get("/_app/app.css", () => asset(UI_CSS, "text/css; charset=utf-8")).get("/push-sw.js", () => new Response(PUSH_SW, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache" } })).get("/admin", () => new Response("404 Not Found", { status: 404 })).get("/admin/login", () => new Response("404 Not Found", { status: 404 })).get("/badge.svg", async ({ store, query }) => {
+var uiRoutes = new Elysia({ aot: false }).get("/_app/app.js", ({ query }) => asset(`window.__MF_UI__='${UI_VERSION}';${UI_JS}`, "text/javascript; charset=utf-8", query.v)).get("/_app/app.css", ({ query }) => asset(`${UI_CSS}
+:root{--mf-ui:'${UI_VERSION}'}`, "text/css; charset=utf-8", query.v)).get("/push-sw.js", () => new Response(PUSH_SW, { headers: { "Content-Type": "text/javascript; charset=utf-8", "Cache-Control": "no-cache" } })).get("/admin", () => new Response("404 Not Found", { status: 404 })).get("/admin/login", () => new Response("404 Not Found", { status: 404 })).get("/badge.svg", async ({ store, query }) => {
   const services2 = await new MonitoringRepository(createDatabase(store.DB)).getAllServices();
   return svgResponse(badgeSvg(String(query.label || "status").slice(0, 40), badgeState(services2.filter((s) => !s.paused))));
 }).get("/badge/:file", async ({ store, params, query }) => {
