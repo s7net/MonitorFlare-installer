@@ -33516,7 +33516,7 @@ async function notifyVisitors(db, baseUrl, message) {
     await db.batch(gone.map((e) => db.prepare("DELETE FROM push_subscribers WHERE endpoint = ?").bind(e)));
   return results.length;
 }
-var enc, b64url, fromB64url, concat, cachedKeys, WebPushProvider, vapidSubject, PUSH_HOSTS, isPushEndpoint, VISITOR_BATCH;
+var enc, b64url, fromB64url, concat, cachedKeys, WebPushProvider, vapidSubject, PUSH_HOSTS, isPushEndpoint, VISITOR_BATCH, brandOf, iconOf;
 var init_webpush = __esm({
   "src/modules/notifications/providers/webpush.ts"() {
     "use strict";
@@ -33574,6 +33574,8 @@ var init_webpush = __esm({
     }, "isPushEndpoint");
     VISITOR_BATCH = 40;
     __name(notifyVisitors, "notifyVisitors");
+    brandOf = /* @__PURE__ */ __name((s) => s?.brandNameFa?.trim() || s?.brandName?.trim() || "MonitorFlare", "brandOf");
+    iconOf = /* @__PURE__ */ __name((s) => s?.faviconUrl?.trim() || s?.brandLogoUrl?.trim() || void 0, "iconOf");
   }
 });
 
@@ -33667,8 +33669,10 @@ var init_service2 = __esm({
               } else if (notif.type === "webpush" && notif.config?.endpoint && this.env?.DB) {
                 const down = alertType === "down";
                 const result = await WebPushProvider.send(this.env.DB, notif.config, {
-                  title: `${down ? "\u{1F534}" : "\u{1F7E2}"} ${service.name} ${down ? "\u0642\u0637\u0639 \u0634\u062F" : "\u062F\u0648\u0628\u0627\u0631\u0647 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0627\u0633\u062A"}`,
-                  body: down ? details.error || "\u0628\u0631\u0631\u0633\u06CC \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F" : `\u0632\u0645\u0627\u0646 \u067E\u0627\u0633\u062E ${details.responseTime} \u0645\u06CC\u0644\u06CC\u200C\u062B\u0627\u0646\u06CC\u0647`,
+                  title: brandOf(this.settings),
+                  body: `${down ? "\u{1F534}" : "\u{1F7E2}"} ${service.name} ${down ? "\u0642\u0637\u0639 \u0634\u062F" : "\u062F\u0648\u0628\u0627\u0631\u0647 \u062F\u0631 \u062F\u0633\u062A\u0631\u0633 \u0627\u0633\u062A"}
+` + (down ? details.error || "\u0628\u0631\u0631\u0633\u06CC \u0646\u0627\u0645\u0648\u0641\u0642 \u0628\u0648\u062F" : `\u0632\u0645\u0627\u0646 \u067E\u0627\u0633\u062E ${details.responseTime} \u0645\u06CC\u0644\u06CC\u200C\u062B\u0627\u0646\u06CC\u0647`),
+                  icon: iconOf(this.settings),
                   url: baseUrl ? `${baseUrl.replace(/\/$/, "")}/monitoring/${service.id}` : void 0,
                   urgent: down
                 }, vapidSubject(baseUrl));
@@ -33720,7 +33724,7 @@ var init_service2 = __esm({
           return false;
         }
         try {
-          await TelegramProvider.sendDocument(botToken, backupChatId, backupJson, filename);
+          await TelegramProvider.sendDocument(botToken, backupChatId, backupJson, filename, `\u{1F4E6} ${brandOf(this.settings)} backup`);
           console.log(`[BACKUP] Successfully sent backup file to Telegram chat ID: ${backupChatId}`);
           return true;
         } catch (err) {
@@ -37504,7 +37508,9 @@ var notificationRoutes = new Elysia({ prefix: "/api" }).derive(({ store }) => {
       await TelegramProvider.sendMessage(
         botToken,
         chatId,
-        "\u{1F9EA} *MONITORFLARE TEST NOTIFICATION*\n\nYour MonitorFlare Telegram notification integration is working perfectly!",
+        `\u{1F9EA} *${brandOf(siteSettings)}*
+
+\u0627\u0639\u0644\u0627\u0646 \u0622\u0632\u0645\u0627\u06CC\u0634\u06CC: \u0627\u062A\u0635\u0627\u0644 \u062A\u0644\u06AF\u0631\u0627\u0645 \u062F\u0631\u0633\u062A \u06A9\u0627\u0631 \u0645\u06CC\u200C\u06A9\u0646\u062F.`,
         baseUrl,
         testService.id,
         testService.url
@@ -37518,7 +37524,7 @@ var notificationRoutes = new Elysia({ prefix: "/api" }).derive(({ store }) => {
       const result = await WebPushProvider.send(
         store.DB,
         notification.config,
-        { title: "\u{1F9EA} MonitorFlare", body: "\u0627\u0639\u0644\u0627\u0646 \u0622\u0632\u0645\u0627\u06CC\u0634\u06CC: \u0627\u0639\u0644\u0627\u0646 \u0645\u0631\u0648\u0631\u06AF\u0631 \u062F\u0631\u0633\u062A \u06A9\u0627\u0631 \u0645\u06CC\u200C\u06A9\u0646\u062F.", url: baseUrl },
+        { title: brandOf(siteSettings), body: "\u{1F9EA} \u0627\u0639\u0644\u0627\u0646 \u0622\u0632\u0645\u0627\u06CC\u0634\u06CC: \u0627\u0639\u0644\u0627\u0646 \u0645\u0631\u0648\u0631\u06AF\u0631 \u062F\u0631\u0633\u062A \u06A9\u0627\u0631 \u0645\u06CC\u200C\u06A9\u0646\u062F.", url: baseUrl, icon: iconOf(siteSettings) },
         vapidSubject(baseUrl)
       );
       if (result === "gone") {
@@ -57030,8 +57036,8 @@ init_performance2();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
-var BUILD_ID = "mf-build-0fd4ff969819";
-var BUILD_TIME = "2026-12-23T14:15:34.170Z";
+var BUILD_ID = "mf-build-532c70dce359";
+var BUILD_TIME = "2026-12-23T15:15:41.435Z";
 
 // src/modules/settings/update.ts
 function updateToken(env4, settings2) {
@@ -57654,11 +57660,14 @@ var STAGE_FA = {
 };
 async function pushAnnouncement(env4, incidentId, title2, stage, message) {
   try {
-    const { baseUrl = "" } = await new SettingsRepository(createDatabase(env4.DB)).getAllSettings();
+    const settings2 = await new SettingsRepository(createDatabase(env4.DB)).getAllSettings();
+    const baseUrl = settings2.baseUrl || "";
     const base = baseUrl.replace(/\/$/, "");
     await notifyVisitors(env4.DB, baseUrl, {
-      title: `${title2} \xB7 ${STAGE_FA[stage]}`,
-      body: message.length > 180 ? message.slice(0, 177) + "\u2026" : message,
+      title: brandOf(settings2),
+      body: `${title2} \xB7 ${STAGE_FA[stage]}
+${message.length > 160 ? message.slice(0, 157) + "\u2026" : message}`,
+      icon: iconOf(settings2),
       url: base ? `${base}/incidents/${incidentId}` : `/incidents/${incidentId}`
     });
   } catch (err) {
@@ -57885,7 +57894,7 @@ var PUSH_SW = `self.addEventListener('push', (event) => {
   // Open tabs of the site play their own sound, since some systems show pushes silently.
   event.waitUntil(self.clients.matchAll({ type: 'window' }).then((tabs) => tabs.forEach((tab) => tab.postMessage({ type: 'mf-push', urgent: !!data.urgent }))));
   event.waitUntil(self.registration.showNotification(data.title || 'MonitorFlare', {
-    body: data.body || '', dir: 'auto', tag: data.url || 'monitorflare', renotify: true, data: { url: data.url || '/' },
+    body: data.body || '', icon: data.icon, dir: 'auto', tag: data.url || 'monitorflare', renotify: true, data: { url: data.url || '/' },
     // Outages stay on screen until dismissed; the sound itself is the operating system's setting.
     silent: false, requireInteraction: !!data.urgent, vibrate: data.urgent ? [200, 100, 200] : [100],
   }));
