@@ -3,3 +3,16 @@
 @import "tailwindcss";
 
 html, body, #root { min-height: 100%; }
+
+/* The live dot: a double beat, like a pulse. */
+@keyframes mf-beat {
+  0%, 100% { transform: scale(1); opacity: 1; }
+  12% { transform: scale(1.45); }
+  24% { transform: scale(1); opacity: .7; }
+  36% { transform: scale(1.25); opacity: 1; }
+  50% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: no-preference) { .mf-beat { animation: mf-beat 1.6s ease-in-out infinite; } }
+
+/* Tokens, passwords, names and addresses are typed left to right, while their labels stay Persian. */
+.ltr-field input, input[dir="ltr"] { direction: ltr; text-align: left; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
