@@ -56777,8 +56777,8 @@ init_performance2();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_process();
 init_virtual_unenv_global_polyfill_cloudflare_unenv_preset_node_console();
 init_performance2();
-var BUILD_ID = "mf-build-8e99f921bb52";
-var BUILD_TIME = "2026-12-23T08:32:07.624Z";
+var BUILD_ID = "mf-build-4262dc87f98e";
+var BUILD_TIME = "2026-12-23T08:33:38.920Z";
 
 // src/modules/settings/update.ts
 function updateToken(env4, settings2) {
@@ -56990,7 +56990,7 @@ var IncidentUpdates = class {
     this.db = db;
   }
   add(incidentId, status2, message, at = /* @__PURE__ */ new Date()) {
-    return this.db.prepare(`INSERT INTO incident_updates (incident_id, created_at, id, status, message) VALUES (?, ?, ?, ?, ?)`).bind(incidentId, Math.floor(at.getTime() / 1e3), crypto.randomUUID(), status2, message);
+    return this.db.prepare(`INSERT INTO incident_updates (incident_id, created_at, id, status, message) VALUES (?, ?, ?, ?, ?)`).bind(incidentId, at.getTime(), crypto.randomUUID(), status2, message);
   }
   /** Marks the incident ended when resolved, and open again when a later update reopens it. */
   setEnd(incidentId, status2, at = /* @__PURE__ */ new Date()) {
@@ -57013,7 +57013,7 @@ var IncidentUpdates = class {
         WHERE incident_id IN (${ids.map(() => "?").join(",")}) ORDER BY created_at, id`).bind(...ids).all();
       for (const r of results) {
         const list2 = byId.get(r.incident_id) ?? [];
-        list2.push({ id: r.id, status: r.status, message: r.message, createdAt: new Date(r.created_at * 1e3) });
+        list2.push({ id: r.id, status: r.status, message: r.message, createdAt: new Date(r.created_at < 1e12 ? r.created_at * 1e3 : r.created_at) });
         byId.set(r.incident_id, list2);
       }
     }
