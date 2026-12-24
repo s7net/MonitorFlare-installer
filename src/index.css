@@ -4,15 +4,26 @@
 
 html, body, #root { min-height: 100%; }
 
-/* The live dot: a double beat, like a pulse. */
-@keyframes mf-beat {
-  0%, 100% { transform: scale(1); opacity: 1; }
-  12% { transform: scale(1.45); }
-  24% { transform: scale(1); opacity: .7; }
-  36% { transform: scale(1.25); opacity: 1; }
-  50% { transform: scale(1); }
+/* The look of the installed app: small corners, near-black main buttons, one typeface. */
+:root {
+  --radius-xs: 2px; --radius-sm: 3px; --radius-md: 4px; --radius-lg: 5px;
+  --radius-xl: 6px; --radius-2xl: 8px; --radius-3xl: 8px;
 }
-@media (prefers-reduced-motion: no-preference) { .mf-beat { animation: mf-beat 1.6s ease-in-out infinite; } }
+h1 { font-weight: 600; }
+button[class*="emphasis-bg"] { background: #171717 !important; --tw-ring-color: #171717 !important; }
+[data-mode="dark"] button[class*="emphasis-bg"] { background: #ededed !important; --tw-ring-color: #ededed !important; }
+button[class*="emphasis-bg"] > span[aria-hidden] { display: none; }
+main form button[aria-haspopup] { width: 100%; justify-content: space-between; }
+/* Kumo's !text-white lives in the utilities layer, where a layered !important beats any unlayered rule. */
+@layer utilities { [data-mode="dark"] button[class*="emphasis-bg"] { color: #0a0a0a !important; } }
+
+/* Steps fade in; the row of the current step breathes. */
+@keyframes mf-fade { from { opacity: 0; transform: translateY(6px); } }
+@keyframes mf-breathe { 50% { opacity: .45; } }
+@media (prefers-reduced-motion: no-preference) {
+  .mf-fade { animation: mf-fade .45s cubic-bezier(.22,1,.36,1); }
+  .mf-current { animation: mf-breathe 2.4s ease-in-out infinite; }
+}
 
 /* Tokens, passwords, names and addresses are typed left to right, while their labels stay Persian. */
 .ltr-field input, input[dir="ltr"] { direction: ltr; text-align: left; font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }

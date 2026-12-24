@@ -1,15 +1,13 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { Badge, Banner, Button, ClipboardText, Input, Loader, SensitiveInput, Select, Table, Text } from '@cloudflare/kumo';
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { Banner, Button, ClipboardText, Input, Loader, SensitiveInput, Select } from '@cloudflare/kumo';
 import {
   ArrowLeftIcon,
-  ArrowRightIcon,
   ArrowSquareOutIcon,
   CheckCircleIcon,
   CheckIcon,
-  CircleIcon,
   CopyIcon,
   PaperPlaneTiltIcon,
-  RocketLaunchIcon,
+  PulseIcon,
   ShuffleIcon,
   TranslateIcon,
   WarningCircleIcon,
@@ -20,63 +18,67 @@ import { isFa, setLang, t } from './i18n';
 import { generateRandomCredentials, generateWorkerName, hashPassword } from './utils/credentials';
 
 const STEPS = ['Cloudflare', 'Configuration', 'Telegram', 'Deploy', 'Done'];
+// Successful log lines of a whole deployment; they fill the Deploy row of the wall.
+const DEPLOY_STEPS = 8;
 
 const PERMISSIONS = [
-  ['Account', 'D1', 'Edit'],
-  ['Account', 'Workers Scripts', 'Edit'],
-  ['Account', 'Account Settings', 'Read'],
+  ['D1', 'Edit'],
+  ['Workers Scripts', 'Edit'],
+  ['Account Settings', 'Read'],
 ];
 
-function Stepper({ step }: { step: number }) {
+/** The install as the panel's uptime wall: a row per step, green once done, with what was chosen in it. */
+function InstallWall({ step, filled, values, address }: { step: number; filled: number; values: string[]; address: string }) {
   return (
-    <ol className="flex items-center gap-1 overflow-x-auto">
-      {STEPS.map((label, i) => {
-        const n = i + 1;
-        const state = n < step ? 'done' : n === step ? 'current' : 'todo';
-        return (
-          <li key={label} className="flex shrink-0 items-center gap-1">
-            {i > 0 && <span className="h-px w-4 bg-kumo-line sm:w-6" aria-hidden />}
-            <span aria-current={state === 'current' ? 'step' : undefined}
-              className={`flex items-center gap-2 rounded-full px-2.5 py-1 text-[13px] ${state === 'current' ? 'bg-kumo-fill font-medium text-kumo-default' : 'text-kumo-subtle'}`}>
-              <span className={`grid size-5 place-items-center rounded-full text-[11px] tabular-nums ${
-                state === 'done' ? 'bg-kumo-success/15 text-kumo-success' : state === 'current' ? 'bg-kumo-contrast text-kumo-base' : 'border border-kumo-line'}`}>
-                {state === 'done' ? <CheckIcon size={11} weight="bold" /> : num(n)}
+    <div className="flex h-full flex-col gap-8 text-white">
+      <ol className="flex min-h-0 flex-1 flex-col gap-5">
+        {STEPS.map((label, y) => {
+          const n = y + 1;
+          const done = n < step || step === STEPS.length;
+          const lit = done ? CELLS : n === step ? Math.round(filled * CELLS) : 0;
+          return (
+            <li key={label} aria-current={n === step ? 'step' : undefined} className="flex min-h-0 flex-1 flex-col gap-2">
+              <span className="flex items-baseline justify-between gap-6">
+                <span className={`text-sm font-medium transition-colors ${n <= step ? '' : 'text-white/40'}`}>{t(label)}</span>
+                <bdi className="truncate text-xs text-white/60">{values[y]}</bdi>
               </span>
-              {t(label)}
-            </span>
-          </li>
-        );
-      })}
-    </ol>
-  );
-}
-
-// A Vercel-style settings card: heading, settings rows, and a footer bar for the actions.
-function StepCard({ title, description, children, footer }: { title: string; description: ReactNode; children: ReactNode; footer: ReactNode }) {
-  return (
-    <section className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
-      <div className="grid gap-1 px-6 pt-6">
-        <h2 className="text-xl font-semibold">{title}</h2>
-        <p className="text-sm text-kumo-subtle">{description}</p>
-      </div>
-      <div className="grid px-6 pb-2 pt-2">{children}</div>
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-kumo-line bg-kumo-elevated px-6 py-3">{footer}</div>
-    </section>
-  );
-}
-
-// One settings row: what it is on one side, its fields on the other.
-function Row({ title, hint, children }: { title: string; hint?: ReactNode; children: ReactNode }) {
-  return (
-    <div className="grid min-w-0 gap-4 border-t border-kumo-line py-6 first:border-t-0 md:grid-cols-[12rem_minmax(0,1fr)] md:gap-8">
-      <div className="grid content-start gap-1">
-        <h3 className="text-sm font-medium">{title}</h3>
-        {hint && <p className="text-[13px] leading-5 text-kumo-subtle">{hint}</p>}
-      </div>
-      <div className="grid min-w-0 content-start gap-4">{children}</div>
+              <span aria-hidden className="flex min-h-3 flex-1 gap-1">
+                {Array.from({ length: CELLS }, (_, x) => <span key={x} style={{ transitionDelay: `${x * 15}ms` }}
+                  className={`flex-1 rounded-[2px] transition-colors duration-500 ${x < lit ? 'bg-[#0a9c63]' : n === step ? 'mf-current bg-white/25' : 'bg-white/10'}`} />)}
+              </span>
+            </li>
+          );
+        })}
+      </ol>
+      <p className="grid gap-1">
+        <span className="text-xs text-white/60">{t('Your status page address')}</span>
+        <bdi dir="ltr" className="truncate text-xl font-medium rtl:text-right">{address}</bdi>
+      </p>
     </div>
   );
 }
+const CELLS = 24;
+
+/** One step: a large title, what it is for, its fields, and one main button. */
+function StepForm({ title, description, onBack, onSubmit, children }: { title: string; description: ReactNode; onBack?: () => void; onSubmit?: () => void; children: ReactNode }) {
+  return (
+    <form className="mf-fade grid w-full max-w-lg gap-8" onSubmit={(e: FormEvent) => { e.preventDefault(); onSubmit?.(); }}>
+      <div className="grid gap-2">
+        {onBack && (
+          <button type="button" onClick={onBack}
+            className="mb-4 flex w-fit cursor-pointer items-center gap-1.5 rounded-md border-0 bg-transparent p-0 text-sm text-kumo-subtle hover:text-kumo-default focus-visible:outline-2 focus-visible:outline-offset-4">
+            <ArrowLeftIcon size={16} className="rtl:rotate-180" />{t('Back')}
+          </button>
+        )}
+        <h1 className="text-3xl">{title}</h1>
+        <p className="text-sm text-kumo-subtle">{description}</p>
+      </div>
+      {children}
+    </form>
+  );
+}
+
+const MAIN_BUTTON = 'w-full justify-center';
 
 const num = (n: number) => isFa ? n.toLocaleString('fa-IR') : String(n);
 
@@ -199,12 +201,12 @@ export default function App() {
     try {
       const ok = await CloudflareService.testTelegramBot(botToken.trim(), chatId.trim());
       if (ok) {
-        setTelegramStatus({ success: true, message: '✓ Test message sent to Telegram successfully!' });
+        setTelegramStatus({ success: true, message: t('Test message sent.') });
       } else {
-        setTelegramStatus({ success: false, message: '✗ Failed to send message. Verify Bot Token & Chat ID.' });
+        setTelegramStatus({ success: false, message: t('The message was not sent. Check the bot token and chat ID.') });
       }
     } catch {
-      setTelegramStatus({ success: false, message: '✗ Error connecting to Telegram API.' });
+      setTelegramStatus({ success: false, message: t('Could not reach Telegram.') });
     } finally {
       setTestingTelegram(false);
     }
@@ -369,7 +371,6 @@ crons = ["* * * * *"]`;
 
 
   const [copiedAll, setCopiedAll] = useState(false);
-  const logEnd = useRef<HTMLDivElement>(null);
 
   const copyAll = async () => {
     if (!deploymentResult) return;
@@ -388,312 +389,242 @@ crons = ["* * * * *"]`;
     setTimeout(() => setCopiedAll(false), 2000);
   };
 
-  const back = (to: number) => (
-    <Button variant="ghost" icon={<ArrowLeftIcon className="rtl:-scale-x-100" />} onClick={() => setStep(to)} disabled={isDeploying}>
-      {t('Back')}
-    </Button>
-  );
-  const next = <ArrowRightIcon className="rtl:-scale-x-100" />;
-  const ltr = 'font-mono text-[13px]';
+  // Each step starts at its top, also on a phone.
+  useEffect(() => { window.scrollTo(0, 0); }, [step]);
+
+  const go = (to: number) => { setErrorMsg(''); setStep(to); };
+  const accountName = accounts.find((a) => a.id === selectedAccountId)?.name ?? '';
+  const telegramReady = Boolean(botToken && chatId);
+  const configured = Boolean(adminUsername.trim() && adminPassword.length >= 6 && workerName.trim() && adminPath.trim());
+  const deployed = Math.min(1, deployLogs.filter((l) => l.status === 'success').length / DEPLOY_STEPS);
+  // The rest of the address is known once an account is chosen.
+  const address = workersSubdomain.trim() ? `${activeWorkerName}.${workersSubdomain.trim()}.workers.dev` : activeWorkerName;
+  const values = [
+    accountName,
+    step > 2 ? adminUsername : '',
+    step > 3 ? (telegramReady ? t('Configured') : t('Not configured')) : '',
+    step === 4 && isDeploying ? (isFa ? `${num(Math.round(deployed * 100))}٪` : `${Math.round(deployed * 100)}%`) : '',
+    '',
+  ];
 
   return (
-    <div className="min-h-screen bg-kumo-canvas">
-      <header className="border-b border-kumo-line bg-kumo-base">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-4 px-4 py-3">
-          <div className="flex items-center gap-2.5">
-            <span className="mf-beat size-2.5 rounded-full bg-kumo-success" aria-hidden />
-            <span className="font-semibold" dir="ltr">MonitorFlare</span>
+    <div className="grid min-h-screen bg-kumo-base lg:grid-cols-[minmax(32rem,1fr)_1fr]">
+      <div className="flex min-w-0 flex-col px-5 sm:px-10">
+        <header className="flex h-16 shrink-0 items-center justify-between gap-3">
+          <span className="flex min-w-0 items-center gap-2.5">
+            <PulseIcon size={22} className="shrink-0" />
+            <span className="text-base font-semibold" dir="ltr">MonitorFlare</span>
             <span className="text-sm text-kumo-subtle">{isFa ? 'نصب‌کننده' : 'installer'}</span>
-          </div>
+          </span>
           <Button variant="ghost" size="sm" icon={<TranslateIcon />} onClick={() => setLang(isFa ? 'en' : 'fa')}>
             {isFa ? 'English' : 'فارسی'}
           </Button>
+        </header>
+
+        {/* The wall has no room on a phone, so its rows become one line. */}
+        <div className="grid gap-2 pt-2 lg:hidden">
+          <div aria-hidden className="flex gap-1">
+            {STEPS.map((label, i) => <span key={label} className={`h-1.5 flex-1 rounded-[2px] ${i + 1 < step || step === STEPS.length ? 'bg-[#0a9c63]' : i + 1 === step ? 'bg-kumo-contrast' : 'bg-kumo-fill'}`} />)}
+          </div>
+          <p className="text-xs text-kumo-subtle">{isFa ? `مرحله ${num(step)} از ${num(STEPS.length)}` : `Step ${step} of ${STEPS.length}`} · {t(STEPS[step - 1])}</p>
         </div>
-        <div className="mx-auto max-w-4xl px-4 pb-3"><Stepper step={step} /></div>
-      </header>
 
-      <main className="mx-auto grid max-w-4xl gap-6 px-4 py-8">
-        {errorMsg && <Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t('Something went wrong')} description={errorMsg} />}
+        <main className="flex flex-1 flex-col items-center justify-center gap-6 pt-8 pb-16">
+          {errorMsg && <div className="w-full max-w-lg"><Banner variant="error" icon={<WarningCircleIcon weight="fill" />} title={t('Something went wrong')} description={<bdi>{t(errorMsg)}</bdi>} /></div>}
 
-        {step === 1 && (
-          <StepCard
-            title={t('Connect Cloudflare')}
-            description={t('Create an API token, paste it here, and pick the account to deploy to.')}
-            footer={
-              <>
-                <span className="text-[13px] text-kumo-subtle">{t('Deploys to your Cloudflare account from this browser.')}</span>
-                <Button variant="primary" icon={next} disabled={!tokenVerified || !selectedAccountId || !workersSubdomain} onClick={() => setStep(2)}>
-                  {t('Continue')}
-                </Button>
-              </>
-            }
-          >
-            <Row title={t('Create a token')} hint={t('A custom token with exactly these permissions.')}>
-              <div className="overflow-hidden rounded-lg border border-kumo-line">
-                <Table>
-                  <Table.Header>
-                    <Table.Row>
-                      <Table.Head>{t('Scope')}</Table.Head>
-                      <Table.Head>{t('Permission')}</Table.Head>
-                      <Table.Head>{t('Access')}</Table.Head>
-                    </Table.Row>
-                  </Table.Header>
-                  <Table.Body>
-                    {PERMISSIONS.map(([scope, perm, access]) => (
-                      <Table.Row key={perm}>
-                        <Table.Cell>{scope}</Table.Cell>
-                        <Table.Cell>{perm}</Table.Cell>
-                        <Table.Cell><Badge variant={access === 'Edit' ? 'orange' : 'neutral'}>{t(access)}</Badge></Table.Cell>
-                      </Table.Row>
+          {step === 1 && (
+            <StepForm key={1} title={t('Connect Cloudflare')} description={t('Create an API token, paste it here, and pick the account to deploy to.')}
+              onSubmit={() => { if (!tokenVerified) handleVerifyToken(); else if (selectedAccountId && workersSubdomain) go(2); }}>
+              {!tokenVerified && (
+                <section className="grid gap-4 rounded-xl border border-kumo-line p-5">
+                  <div className="grid gap-1">
+                    <h2 className="text-sm font-medium">{t('A custom token with exactly these permissions.')}</h2>
+                    <p className="text-[13px] text-kumo-subtle">{t('In Cloudflare: Create token, then Custom token. Under Account resources choose the account to deploy to.')}</p>
+                  </div>
+                  {/* In Cloudflare's own words and order, as they are picked there. */}
+                  <ul dir="ltr" className="grid divide-y divide-kumo-line border-y border-kumo-line text-sm">
+                    {PERMISSIONS.map(([name, access]) => (
+                      <li key={name} className="grid grid-cols-[5rem_1fr_auto] gap-3 py-2.5">
+                        <span className="text-kumo-subtle">Account</span><span className="font-medium">{name}</span><span>{access}</span>
+                      </li>
                     ))}
-                  </Table.Body>
-                </Table>
-              </div>
-              <Text variant="secondary" size="sm">
-                {t('In Cloudflare: Create token, then Custom token. Under Account resources choose the account to deploy to.')}
-              </Text>
-              <div>
-                <Button icon={<ArrowSquareOutIcon />} onClick={() => window.open(cloudflareTokenUrl, '_blank', 'noreferrer')}>
-                  {t('Open Cloudflare API tokens')}
-                </Button>
-              </div>
-            </Row>
-
-            <Row title={t('Paste the token')} hint={t('Sent through the installer\'s Cloudflare API proxy, then kept as a Worker secret for future updates.')}>
-              <div className="flex flex-wrap items-end gap-2">
-                <div className="ltr-field min-w-56 flex-1">
+                  </ul>
+                  <Button type="button" className={MAIN_BUTTON} icon={<ArrowSquareOutIcon />} onClick={() => window.open(cloudflareTokenUrl, '_blank', 'noreferrer')}>
+                    {t('Open Cloudflare API tokens')}
+                  </Button>
+                </section>
+              )}
+              <div className="grid gap-5">
+                <div className="ltr-field">
                   <SensitiveInput
                     label={t('API token')}
+                    size="lg"
                     value={apiToken}
                     onChange={(e) => {
                       setApiToken(e.target.value);
                       setTokenVerified(false);
                     }}
                     placeholder="cfut_…"
+                    description={t('Sent through the installer\'s Cloudflare API proxy, then kept as a Worker secret for future updates.')}
                   />
                 </div>
-                <Button variant={tokenVerified ? 'secondary' : 'primary'} icon={tokenVerified ? <CheckIcon /> : undefined} loading={isVerifyingToken} disabled={!apiToken.trim()} onClick={handleVerifyToken}>
-                  {tokenVerified ? t('Verified') : t('Verify token')}
-                </Button>
-              </div>
-              {tokenVerified && accounts.length > 0 && (
-                <div className="grid items-start gap-4 sm:grid-cols-2">
-                  <Select
-                    label={t('Account')}
-                    value={selectedAccountId}
-                    onValueChange={(v) => v && handleAccountChange(v as string)}
-                    items={Object.fromEntries(accounts.map((a) => [a.id, a.name]))}
-                  />
-                  <div className="grid gap-1.5">
-                    <Text bold size="sm">{t('workers.dev subdomain')}</Text>
-                    {isFetchingSubdomain ? (
-                      <div className="flex h-9 items-center gap-2"><Loader size="sm" /><Text variant="secondary">{t('Detecting…')}</Text></div>
-                    ) : workersSubdomain ? (
-                      <div className="flex h-9 items-center" dir="ltr"><span className={ltr}>{workersSubdomain}.workers.dev</span></div>
-                    ) : (
-                      <div className="flex h-9 items-center"><Text variant="error" size="sm">{t('Not available for this account')}</Text></div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </Row>
-          </StepCard>
-        )}
-
-        {step === 2 && (
-          <StepCard
-            title={t('Configure your instance')}
-            description={t('Admin sign-in and where the Worker lives. Save the password: it is not shown again after setup.')}
-            footer={
-              <>
-                {back(1)}
-                <div className="flex flex-wrap gap-2">
-                  <Button icon={<ShuffleIcon />} onClick={handleGenerateRandom}>{t('Generate secure values')}</Button>
-                  <Button
-                    variant="primary"
-                    icon={next}
-                    disabled={!adminUsername.trim() || adminPassword.length < 6 || !workerName.trim() || !adminPath.trim()}
-                    onClick={() => setStep(3)}
-                  >
-                    {t('Continue')}
-                  </Button>
-                </div>
-              </>
-            }
-          >
-            <Row title={t('Admin sign-in')} hint={t('Used to sign in to the admin panel.')}>
-              <div className="grid items-start gap-4 sm:grid-cols-2">
-                <div className="ltr-field"><Input label={t('Admin username')} value={adminUsername} onChange={(e) => setAdminUsername(e.target.value)} /></div>
-                <div className="ltr-field">
-                  <SensitiveInput
-                    label={t('Admin password')}
-                    value={adminPassword}
-                    onChange={(e) => setAdminPassword(e.target.value)}
-                    description={t('At least 6 characters.')}
-                    error={adminPassword && adminPassword.length < 6 ? { message: t('Too short'), match: true } : undefined}
-                  />
-                </div>
-              </div>
-            </Row>
-            <Row title={t('Location')} hint={t('Where the Worker and its panel live.')}>
-              <div className="grid items-start gap-4 sm:grid-cols-2">
-                <div className="ltr-field"><Input
-                  label={t('Worker name')}
-                 
-                  value={workerName}
-                  onChange={(e) => setWorkerName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
-                  description={t('Lowercase letters, numbers and dashes.')}
-                /></div>
-                <div className="ltr-field"><Input
-                  label={t('Admin panel path')}
-                 
-                  value={adminPath}
-                  onChange={(e) => setAdminPath(e.target.value)}
-                  description={t('A hard-to-guess path keeps the panel hidden.')}
-                /></div>
-              </div>
-              <div className="grid gap-1.5 rounded-lg bg-kumo-recessed px-3 py-2.5">
-                <Text variant="secondary" size="xs">{t('Admin panel URL')}</Text>
-                <bdi className={`${ltr} break-all`}>{computedAdminUrl}</bdi>
-              </div>
-            </Row>
-          </StepCard>
-        )}
-
-        {step === 3 && (
-          <StepCard
-            title={t('Telegram alerts')}
-            description={t('Optional. Get a message when a service goes down or recovers. You can also add this later in the admin panel.')}
-            footer={
-              <>
-                {back(2)}
-                <Button variant="primary" icon={next} onClick={() => setStep(4)}>
-                  {botToken && chatId ? t('Continue') : t('Skip for now')}
-                </Button>
-              </>
-            }
-          >
-            <Row title={t('Bot')} hint={t('The bot that sends alerts, and the chat it sends them to.')}>
-              <div className="grid items-start gap-4 sm:grid-cols-2">
-                <div className="ltr-field"><SensitiveInput label={t('Bot token')} required={false} value={botToken} onChange={(e) => setBotToken(e.target.value)} placeholder="123456789:ABCdef…" /></div>
-                <div className="ltr-field"><Input label={t('Chat ID')} required={false} value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="-100123456789" /></div>
-              </div>
-              <div className="flex flex-wrap items-center gap-3">
-                <Button icon={<PaperPlaneTiltIcon />} loading={testingTelegram} disabled={!botToken || !chatId} onClick={handleTestTelegram}>
-                  {t('Send test message')}
-                </Button>
-                {telegramStatus.message && (
-                  <Text variant={telegramStatus.success ? 'success' : 'error'} size="sm">
-                    {telegramStatus.message.replace(/^[✓✗]\s*/, '')}
-                  </Text>
+                {tokenVerified && accounts.length > 0 && (
+                  <>
+                    <Select
+                      label={t('Account')}
+                      size="lg"
+                      value={selectedAccountId}
+                      onValueChange={(v) => v && handleAccountChange(v as string)}
+                      items={Object.fromEntries(accounts.map((a) => [a.id, a.name]))}
+                    />
+                    <p role="status" className="flex items-center gap-2 text-sm">
+                      {isFetchingSubdomain ? <><Loader size="sm" />{t('Detecting…')}</>
+                        : workersSubdomain ? <><CheckCircleIcon size={18} weight="fill" className="shrink-0 text-[#0a9c63]" /><bdi dir="ltr">{workersSubdomain}.workers.dev</bdi></>
+                        : <><XCircleIcon size={18} weight="fill" className="shrink-0 text-kumo-danger" />{t('workers.dev subdomain')}: {t('Not available for this account')}</>}
+                    </p>
+                  </>
                 )}
-              </div>
-            </Row>
-          </StepCard>
-        )}
-
-        {step === 4 && (
-          <StepCard
-            title={t('Deploy')}
-            description={t('Creates a D1 database, uploads the Worker and turns on the 1-minute check schedule.')}
-            footer={
-              <>
-                {back(3)}
-                <Button variant="primary" icon={<RocketLaunchIcon />} loading={isDeploying} onClick={handleRunAutoDeploy}>
-                  {deployLogs.some((l) => l.status === 'error') ? t('Try again') : t('Deploy MonitorFlare')}
+                <Button type="submit" size="lg" variant="primary" className={MAIN_BUTTON} loading={isVerifyingToken}
+                  disabled={tokenVerified ? !selectedAccountId || !workersSubdomain || isFetchingSubdomain : !apiToken.trim()}>
+                  {tokenVerified ? t('Continue') : t('Verify token')}
                 </Button>
-              </>
-            }
-          >
-            <Row title={t('Summary')} hint={t('What will be created.')}>
-              <dl className="grid gap-x-6 gap-y-2.5 text-sm sm:grid-cols-[auto_1fr]">
-                <dt className="text-kumo-subtle">{t('Account')}</dt>
-                <dd>{accounts.find((a) => a.id === selectedAccountId)?.name}</dd>
-                <dt className="text-kumo-subtle">{t('Worker')}</dt>
-                <dd><bdi className={`${ltr} break-all`}>{computedWorkerBaseUrl}</bdi></dd>
-                <dt className="text-kumo-subtle">{t('Admin user')}</dt>
-                <dd><bdi>{adminUsername}</bdi></dd>
-                <dt className="text-kumo-subtle">{t('Telegram')}</dt>
-                <dd>{botToken && chatId ? t('Configured') : t('Not configured')}</dd>
-              </dl>
-            </Row>
-            {deployLogs.length > 0 && (
-              <Row title={t('Progress')}>
-                <div className="grid gap-2 rounded-lg bg-kumo-recessed px-4 py-3" aria-live="polite">
-                  {deployLogs.map((log) => (
-                    <div key={log.msg} className="flex items-start gap-2">
-                      <span className="flex h-lh items-center">
-                        {log.status === 'success' ? (
-                          <CheckCircleIcon size={16} weight="fill" className="text-kumo-success" />
-                        ) : log.status === 'error' ? (
-                          <XCircleIcon size={16} weight="fill" className="text-kumo-danger" />
-                        ) : (
-                          <CircleIcon size={16} className="animate-pulse text-kumo-subtle" />
-                        )}
-                      </span>
-                      <Text size="sm" variant={log.status === 'error' ? 'error' : 'body'}>
-                        {log.msg.replace(/^[✓✗🚀]\s*/u, '')}
-                      </Text>
-                    </div>
-                  ))}
-                  <div ref={logEnd} />
+              </div>
+            </StepForm>
+          )}
+
+          {step === 2 && (
+            <StepForm key={2} title={t('Configure your instance')} onBack={() => go(1)}
+              description={t('Admin sign-in and where the Worker lives. Save the password: it is not shown again after setup.')}
+              onSubmit={() => { if (configured) go(3); }}>
+              <div className="grid gap-5">
+                <Button type="button" className="w-fit" icon={<ShuffleIcon />} onClick={handleGenerateRandom}>{t('Generate secure values')}</Button>
+                <div className="grid items-start gap-5 sm:grid-cols-2">
+                  <div className="ltr-field"><Input label={t('Admin username')} size="lg" autoComplete="username" value={adminUsername} onChange={(e) => setAdminUsername(e.target.value)} /></div>
+                  <div className="ltr-field">
+                    <SensitiveInput
+                      label={t('Admin password')}
+                      size="lg"
+                      autoComplete="new-password"
+                      value={adminPassword}
+                      onChange={(e) => setAdminPassword(e.target.value)}
+                      description={t('At least 6 characters.')}
+                      error={adminPassword && adminPassword.length < 6 ? { message: t('Too short'), match: true } : undefined}
+                    />
+                  </div>
+                  <div className="ltr-field"><Input
+                    label={t('Worker name')}
+                    size="lg"
+                    value={workerName}
+                    onChange={(e) => setWorkerName(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''))}
+                    description={t('Lowercase letters, numbers and dashes.')}
+                  /></div>
+                  <div className="ltr-field"><Input
+                    label={t('Admin panel path')}
+                    size="lg"
+                    value={adminPath}
+                    onChange={(e) => setAdminPath(e.target.value)}
+                    description={t('A hard-to-guess path keeps the panel hidden.')}
+                  /></div>
                 </div>
-              </Row>
-            )}
-          </StepCard>
-        )}
+                <div className="grid gap-1 border-t border-kumo-line pt-5">
+                  <span className="text-[13px] text-kumo-subtle">{t('Admin panel URL')}</span>
+                  <bdi dir="ltr" className="text-sm break-all rtl:text-right">{computedAdminUrl}</bdi>
+                </div>
+                <Button type="submit" size="lg" variant="primary" className={MAIN_BUTTON} disabled={!configured}>{t('Continue')}</Button>
+              </div>
+            </StepForm>
+          )}
 
-        {step === 5 && deploymentResult && (
-          <section className="grid gap-6">
-            <div className="grid justify-items-center gap-2 py-4 text-center">
-              <span className="mf-beat size-3 rounded-full bg-kumo-success" aria-hidden />
-              <h2 className="text-2xl font-semibold">{t('MonitorFlare is live')}</h2>
-              <p className="max-w-md text-sm text-kumo-subtle">{t('Save these details now. The password is not stored anywhere you can read it back.')}</p>
-            </div>
-
-            <section className="overflow-hidden rounded-xl border border-kumo-line bg-kumo-base">
-              <div className="flex items-center justify-between gap-2 px-6 pt-5">
-                <h3 className="font-medium">{t('Your installation')}</h3>
-                <Button size="sm" icon={copiedAll ? <CheckIcon /> : <CopyIcon />} onClick={copyAll}>
-                  {copiedAll ? t('Copied') : t('Copy all details')}
+          {step === 3 && (
+            <StepForm key={3} title={t('Telegram alerts')} onBack={() => go(2)} onSubmit={() => go(4)}
+              description={t('Optional. Get a message when a service goes down or recovers. You can also add this later in the admin panel.')}>
+              <div className="grid gap-5">
+                <div className="ltr-field"><SensitiveInput label={t('Bot token')} size="lg" required={false} value={botToken} onChange={(e) => setBotToken(e.target.value)} placeholder="123456789:ABCdef…" /></div>
+                <div className="ltr-field"><Input label={t('Chat ID')} size="lg" required={false} value={chatId} onChange={(e) => setChatId(e.target.value)} placeholder="-100123456789" /></div>
+                {telegramReady && (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <Button type="button" icon={<PaperPlaneTiltIcon />} loading={testingTelegram} onClick={handleTestTelegram}>{t('Send test message')}</Button>
+                    <p role="status" className={`text-sm ${telegramStatus.success ? 'text-kumo-success' : 'text-kumo-danger'}`}>{telegramStatus.message}</p>
+                  </div>
+                )}
+                <Button type="submit" size="lg" variant={telegramReady ? 'primary' : 'secondary'} className={MAIN_BUTTON}>
+                  {telegramReady ? t('Continue') : t('Skip for now')}
                 </Button>
               </div>
-              <div className="grid px-6 pb-2">
+            </StepForm>
+          )}
+
+          {step === 4 && (
+            <StepForm key={4} title={t('Ready to deploy')} onBack={isDeploying ? undefined : () => go(3)} onSubmit={() => { if (!isDeploying) handleRunAutoDeploy(); }}
+              description={t('Creates a D1 database, uploads the Worker and turns on the 1-minute check schedule.')}>
+              <dl className="grid divide-y divide-kumo-line border-y border-kumo-line text-sm">
+                {[[t('Account'), accountName], [t('Address'), address], [t('Admin user'), adminUsername], [t('Telegram'), telegramReady ? t('Configured') : t('Not configured')]].map(([label, value]) => (
+                  <div key={label} className="flex justify-between gap-6 py-3">
+                    <dt className="shrink-0 text-kumo-subtle">{label}</dt>
+                    <dd className="min-w-0 break-words"><bdi>{value}</bdi></dd>
+                  </div>
+                ))}
+              </dl>
+              {deployLogs.length > 0 && (
+                <ul className="grid gap-2.5 text-sm" aria-live="polite">
+                  {deployLogs.map((log) => (
+                    <li key={log.msg} className={`flex items-start gap-2.5 ${log.status === 'error' ? 'text-kumo-danger' : log.status === 'success' ? 'text-kumo-subtle' : 'font-medium'}`}>
+                      <span className="flex h-lh shrink-0 items-center">
+                        {log.status === 'success' ? <CheckCircleIcon size={18} weight="fill" className="text-[#0a9c63]" />
+                          : log.status === 'error' ? <XCircleIcon size={18} weight="fill" />
+                          : <Loader size="sm" />}
+                      </span>
+                      <bdi className="min-w-0 break-words">{log.msg.replace(/^[✓✗🚀]\s*/u, '')}</bdi>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <Button type="submit" size="lg" variant="primary" className={MAIN_BUTTON} loading={isDeploying}>
+                {deployLogs.some((l) => l.status === 'error') ? t('Try again') : t('Deploy MonitorFlare')}
+              </Button>
+            </StepForm>
+          )}
+
+          {step === 5 && deploymentResult && (
+            <StepForm key={5} title={t('MonitorFlare is live')} description={t('Save these details now. The password is not stored anywhere you can read it back.')}
+              onSubmit={() => window.open(deploymentResult.adminUrl, '_blank', 'noreferrer')}>
+              <div className="grid gap-5">
                 {[
                   ['Status page', deploymentResult.workerBaseUrl!],
                   ['Admin panel', deploymentResult.adminUrl!],
                   ['Admin username', adminUsername],
+                  ['Admin password', adminPassword],
                 ].map(([label, value]) => (
-                  <Row key={label} title={t(label)}><div dir="ltr"><ClipboardText text={value} /></div></Row>
+                  // contain: a long address must not widen the page.
+                  <div key={label} className="grid min-w-0 gap-1.5 [contain:inline-size]">
+                    <span className="text-sm font-medium">{t(label)}</span>
+                    <div dir="ltr" className="grid min-w-0 grid-cols-[minmax(0,1fr)] [&_*]:min-w-0"><ClipboardText text={value} masked={label === 'Admin password'} /></div>
+                  </div>
                 ))}
-                <Row title={t('Admin password')}><div dir="ltr"><ClipboardText text={adminPassword} masked /></div></Row>
               </div>
-              <div className="flex justify-end border-t border-kumo-line bg-kumo-elevated px-6 py-3">
-                <Button variant="primary" icon={<ArrowSquareOutIcon />} onClick={() => window.open(deploymentResult.adminUrl, '_blank', 'noreferrer')}>
-                  {t('Open admin panel')}
+              <div className="grid gap-3">
+                <Button type="submit" size="lg" variant="primary" className={MAIN_BUTTON} icon={<ArrowSquareOutIcon />}>{t('Open admin panel')}</Button>
+                <Button type="button" size="lg" className={MAIN_BUTTON} icon={copiedAll ? <CheckIcon /> : <CopyIcon />} onClick={copyAll}>
+                  {copiedAll ? t('Copied') : t('Copy all details')}
                 </Button>
               </div>
-            </section>
-
-            {deploymentResult.wranglerToml && (
-              <div className="grid gap-3">
-                <div className="grid gap-1">
-                  <h3 className="font-medium">
-                    <span className="font-mono text-[0.9em]" dir="ltr">wrangler.toml</span> {t('for manual deploys')}
-                  </h3>
-                  <p className="text-sm text-kumo-subtle">{t('Only needed if you later deploy from the repository with Wrangler.')}</p>
-                </div>
-                <div className="relative" dir="ltr">
-                  <pre className="overflow-x-auto rounded-lg bg-kumo-recessed px-4 py-3 font-mono text-[13px]">{deploymentResult.wranglerToml}</pre>
-                  <div className="absolute top-2 right-2">
-                    <ClipboardText text={t('Copy')} textToCopy={deploymentResult.wranglerToml} size="sm" />
+              {deploymentResult.wranglerToml && (
+                <details className="border-t border-kumo-line pt-5">
+                  <summary className="cursor-pointer text-sm font-medium"><bdi dir="ltr">wrangler.toml</bdi> {t('for manual deploys')}</summary>
+                  <div className="mt-3 grid min-w-0 gap-3 [contain:inline-size]">
+                    <p className="text-[13px] text-kumo-subtle">{t('Only needed if you later deploy from the repository with Wrangler.')}</p>
+                    <pre dir="ltr" className="overflow-x-auto rounded-lg border border-kumo-line bg-kumo-fill/40 p-4 font-mono text-[13px]">{deploymentResult.wranglerToml}</pre>
+                    <div dir="ltr"><ClipboardText text={t('Copy')} textToCopy={deploymentResult.wranglerToml} size="sm" /></div>
                   </div>
-                </div>
-              </div>
-            )}
-          </section>
-        )}
-      </main>
+                </details>
+              )}
+            </StepForm>
+          )}
+        </main>
+      </div>
+      <aside className="sticky top-0 h-screen bg-[#0a0a0a] p-10 max-lg:hidden">
+        <InstallWall step={step} filled={step === 4 ? deployed : 0} values={values} address={address} />
+      </aside>
     </div>
   );
 }
