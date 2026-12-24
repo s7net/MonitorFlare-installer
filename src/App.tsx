@@ -5,6 +5,7 @@ import {
   ArrowSquareOutIcon,
   CheckCircleIcon,
   CheckIcon,
+  CircleIcon,
   CopyIcon,
   PaperPlaneTiltIcon,
   PulseIcon,
@@ -16,6 +17,7 @@ import {
 import { CloudflareService, CloudflareAccount } from './services/cloudflare';
 import { isFa, setLang, t } from './i18n';
 import { generateRandomCredentials, generateWorkerName, hashPassword } from './utils/credentials';
+import { isStrongPassword, passwordRules } from './utils/password-rules';
 
 const STEPS = ['Cloudflare', 'Configuration', 'Telegram', 'Deploy', 'Done'];
 // Successful log lines of a whole deployment; they fill the Deploy row of the wall.
@@ -225,8 +227,8 @@ export default function App() {
       setErrorMsg(t('workers.dev subdomain is unknown. Re-select the account or check token permissions.'));
       return;
     }
-    if (!adminPassword || adminPassword.length < 6) {
-      setErrorMsg(t('Admin password must be at least 6 characters.'));
+    if (!isStrongPassword(adminPassword, adminUsername.trim())) {
+      setErrorMsg(t('The admin password does not meet the rules.'));
       return;
     }
 
@@ -395,7 +397,7 @@ crons = ["* * * * *"]`;
   const go = (to: number) => { setErrorMsg(''); setStep(to); };
   const accountName = accounts.find((a) => a.id === selectedAccountId)?.name ?? '';
   const telegramReady = Boolean(botToken && chatId);
-  const configured = Boolean(adminUsername.trim() && adminPassword.length >= 6 && workerName.trim() && adminPath.trim());
+  const configured = Boolean(adminUsername.trim() && isStrongPassword(adminPassword, adminUsername.trim()) && workerName.trim() && adminPath.trim());
   const deployed = Math.min(1, deployLogs.filter((l) => l.status === 'success').length / DEPLOY_STEPS);
   // The rest of the address is known once an account is chosen.
   const address = workersSubdomain.trim() ? `${activeWorkerName}.${workersSubdomain.trim()}.workers.dev` : activeWorkerName;
@@ -507,10 +509,21 @@ crons = ["* * * * *"]`;
                       autoComplete="new-password"
                       value={adminPassword}
                       onChange={(e) => setAdminPassword(e.target.value)}
-                      description={t('At least 6 characters.')}
-                      error={adminPassword && adminPassword.length < 6 ? { message: t('Too short'), match: true } : undefined}
+                      maxLength={200}
+                      aria-describedby="password-rules"
                     />
                   </div>
+                  <ul id="password-rules" className="grid gap-1.5 text-[13px] sm:col-span-2">
+                    {passwordRules(adminPassword, adminUsername.trim()).map((r) => {
+                      const ok = r.ok && adminPassword;
+                      return (
+                        <li key={r.text} className={`flex items-center gap-2 ${ok ? 'text-kumo-success' : 'text-kumo-subtle'}`}>
+                          {ok ? <CheckCircleIcon size={16} weight="fill" className="shrink-0" /> : <CircleIcon size={16} className="shrink-0" />}
+                          {t(r.text)}<span className="sr-only">{ok ? t('Done') : t('Not yet')}</span>
+                        </li>
+                      );
+                    })}
+                  </ul>
                   <div className="ltr-field"><Input
                     label={t('Worker name')}
                     size="lg"
