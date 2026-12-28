@@ -1,32 +1,24 @@
 # MonitorFlare installer
 
-Installs [MonitorFlare](https://github.com/s7net/MonitorFlare), a status page and uptime monitor, into your own Cloudflare account from the browser. The interface is in Persian and English.
+Installs [MonitorFlare](https://github.com/s7net/MonitorFlare) in your Cloudflare account, from the browser.
 
-This repository also holds the released build, `public/worker-bundle.js`. New installations use it, and existing ones download it when they update.
+**[installer.monitorflare.ir](https://installer.monitorflare.ir)**
 
-## What it does
+You give it a Cloudflare token. It creates the database, uploads the Worker, sets the cron and shows you the panel address and password. Save those, you can't see the password again.
 
-1. Creates a D1 database and its tables.
-2. Saves the admin account, the panel path and your brand name. It can generate the username, password and path for you.
-3. Adds a Telegram bot for alerts, if you enter one.
-4. Uploads the Worker, turns on its `workers.dev` address and schedules it to run every minute.
+## The token
 
-At the end it shows the addresses and sign-in details. Save them, because the password cannot be read back later.
+Make a custom token for the account you install into, with:
 
-## Cloudflare token
+- D1: Edit
+- Workers Scripts: Edit
+- Account Settings: Read
 
-Create a custom API token with these permissions, limited to the account you install into:
+Cloudflare's API can't be called from a browser, so requests go through a small proxy (`proxy-worker.js`) that only talks to `api.cloudflare.com`. If you'd rather not use mine, run your own, see below.
 
-| Scope | Permission | Access |
-|---|---|---|
-| Account | D1 | Edit |
-| Account | Workers Scripts | Edit |
-| Account | Account Settings | Read |
+The token also stays in your Worker as `CF_API_TOKEN` so the panel can update itself. Delete that secret if you don't want it, and update by hand.
 
-- Cloudflare's API does not accept calls from a browser, so the token **passes through a proxy** (`proxy-worker.js`). The proxy forwards only to `api.cloudflare.com`. To avoid the shared one, deploy your own as described below.
-- The token is then saved in your Worker as the secret `CF_API_TOKEN`, so MonitorFlare can update itself. If you do not want that, delete the secret in Cloudflare after installing and update by hand.
-
-## Run it yourself
+## Running it locally
 
 ```bash
 git clone https://github.com/s7net/MonitorFlare-installer.git
@@ -35,20 +27,12 @@ npm install
 npm run dev
 ```
 
-Open `http://localhost:5173`. `npm run build` writes the static site to `dist/`.
-
-To use your own proxy, set `ALLOWED_ORIGIN` in `wrangler.toml` to the installer's address and deploy it:
-
-```bash
-npx wrangler deploy
-```
-
-Then put its address in `.env` and rebuild:
+For your own proxy, set `ALLOWED_ORIGIN` in `wrangler.toml` to the address of your installer and run `npx wrangler deploy`. Then put the proxy's address in `.env` and build again:
 
 ```bash
 VITE_CORS_PROXY_URL=https://your-proxy.workers.dev
 ```
 
-## Publish a release
+## Releases
 
-Build and test MonitorFlare as its README describes, then copy the result to `public/worker-bundle.js` and push to `main`. Every installation sees it as an update, so push only a build that passed the release test.
+`public/worker-bundle.js` is the build that everyone gets, both new installs and updates from the panel. Whatever lands on `main` goes out as an update, so test it first.
